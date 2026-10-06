@@ -1,6 +1,6 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Code2, Copy, Eye, Folder, SquareArrowOutUpRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { run } from "../lib/commands";
 import { IconButton } from "./ui";
 import { assetUrl, api, isDir, type ArchiveListing, type Entry, type TextPreview } from "../lib/api";
@@ -22,6 +22,24 @@ const ARCHIVE = /\.(zip|jar|whl|apk|ipa|epub|tar|tgz|tar\.gz)$/i;
 const TEXT_MAX = 128 * 1024;
 const HEX_MAX = 4096;
 const TABLE_ROWS = 200;
+
+/**
+ * `value`, but while it changes rapidly (holding an arrow key) only once it rests, so
+ * skipped-over files aren't read, highlighted or decoded. A lone change applies at once.
+ */
+function useSettled<T>(value: T, wait = 90): T {
+  const [settled, setSettled] = useState(value);
+  const last = useRef(0);
+  useEffect(() => {
+    const now = performance.now();
+    const burst = now - last.current < wait;
+    last.current = now;
+    if (!burst) return setSettled(() => value);
+    const t = setTimeout(() => setSettled(() => value), wait);
+    return () => clearTimeout(t);
+  }, [value, wait]);
+  return settled;
+}
 
 /** A promise's result, reset while `deps` change; `undefined` while pending, `null` on failure. */
 function useAsync<T>(load: () => Promise<T>, deps: unknown[]): T | null | undefined {
@@ -45,7 +63,7 @@ export function Preview() {
   const width = useStore((s) => previewCss(s.previewWidth, s.sidebarWidth));
   const entries = useListing((s) => s.entries);
   const cwd = useListing((s) => s.path);
-  const entry = selection.length === 1 ? entries.find((e) => e.path === selection[0]) : undefined;
+  const entry = useSettled(selection.length === 1 ? entries.find((e) => e.path === selection[0]) : undefined);
 
   return (
     <aside style={{ width }} className="relative flex shrink-0 flex-col overflow-hidden glass-divider-left">
@@ -187,6 +205,7 @@ function Media({ entry, ext, onDimensions }: { entry: Entry; ext: string; onDime
       <img
         src={src}
         alt=""
+        decoding="async"
         draggable={false}
         onLoad={(e) => e.currentTarget.naturalWidth && onDimensions(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)}
         className="max-h-[60vh] max-w-full rounded-lg object-contain shadow-[0_0_0_0.5px_var(--color-stroke),0_8px_24px_-6px_rgb(0_0_0/0.4)]"

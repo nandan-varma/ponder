@@ -72,9 +72,30 @@ export function reuseEntries(prev: Entry[], next: Entry[]): Entry[] {
   return merged.length === prev.length && merged.every((e, i) => e === prev[i]) ? prev : merged;
 }
 
+/**
+ * Repository status can take seconds in huge repos. While one runs, bursts of reloads share
+ * a single follow-up instead of queueing a status per change; the follow-up sees the latest state.
+ */
+const gitPending = new Map<string, { run: Promise<GitInfo | null>; again?: Promise<GitInfo | null> }>();
+function gitInfo(path: string): Promise<GitInfo | null> {
+  const slot = gitPending.get(path);
+  if (slot) return (slot.again ??= slot.run.then(() => startGit(path)));
+  return startGit(path);
+}
+function startGit(path: string) {
+  const slot: { run: Promise<GitInfo | null>; again?: Promise<GitInfo | null> } = {
+    run: api
+      .gitInfo(path)
+      .catch(() => null)
+      .finally(() => gitPending.get(path) === slot && gitPending.delete(path)),
+  };
+  gitPending.set(path, slot);
+  return slot.run;
+}
+
 async function load(path: string) {
   // Git status can take a while in big repositories; the listing doesn't wait for it.
-  const git = api.gitInfo(path).catch(() => null);
+  const git = gitInfo(path);
   try {
     const listed = await api.listDir(path);
     const prev = useListing.getState();
