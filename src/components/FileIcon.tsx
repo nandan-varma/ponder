@@ -23,7 +23,7 @@ export const FileIcon = memo(function FileIcon({
   // The icon only stands in until the thumbnail loads; behind it, it would show through transparency and letterboxing.
   const loaded = thumb && (loadedSrc === src || seen.has(src));
   return (
-    <span className="relative inline-block shrink-0" style={{ width: size, height: size }}>
+    <span data-icon className="relative inline-block shrink-0" style={{ width: size, height: size }}>
       {!loaded && <img
         src={iconUrl(entry.path, size)}
         width={size} height={size} loading="lazy" decoding="async" draggable={false}

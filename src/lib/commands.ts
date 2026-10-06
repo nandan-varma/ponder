@@ -401,15 +401,18 @@ let lookVisible = false;
 /** The item's icon in the window, which Quick Look zooms from and back to; null when not visible. */
 function iconRect(path: string) {
   const el = document.querySelector(`[data-path="${CSS.escape(path)}"]`);
-  const r = (el?.querySelector("img") ?? el)?.getBoundingClientRect();
-  if (!r || r.bottom < 0 || r.top > innerHeight) return null;
+  // The icon's fixed box, not the thumbnail inside it, which can be smaller.
+  const r = (el?.querySelector("[data-icon]") ?? el)?.getBoundingClientRect();
+  if (!r || (!r.width && !r.height) || r.bottom < 0 || r.top > innerHeight) return null;
   return { x: r.x, y: r.y, width: r.width, height: r.height };
 }
 
 /** Mirrors the current selection into the Quick Look panel. */
 export async function quickLook(action: "toggle" | "update" | "close") {
   if (action === "update" && !lookVisible) return;
-  const entries = selectedEntries();
-  const paths = entries.length ? entries.map((e) => e.path) : [];
-  lookVisible = (await attempt(() => api.quickLook(paths, paths.map(iconRect), 0, action))) ?? false;
+  const paths = selectedEntries().map((e) => e.path);
+  // Open on, and follow, the selection cursor; only it is shown, so only it needs a zoom frame.
+  const index = Math.max(0, paths.indexOf(selected().at(-1) ?? ""));
+  const frames = paths.map((p, i) => (i === index ? iconRect(p) : null));
+  lookVisible = (await attempt(() => api.quickLook(paths, frames, index, action))) ?? false;
 }

@@ -123,9 +123,17 @@ define_class!(
             &self,
             panel: Option<&QLPreviewPanel>,
             item: &ProtocolObject<dyn QLPreviewItem>,
-            _content: *mut NSRect,
+            content: *mut NSRect,
         ) -> Option<Retained<NSImage>> {
-            self.icon_of(panel, item)
+            let icon = self.icon_of(panel, item);
+            // Out-param: the part of the image showing the document; for an icon, all of it.
+            if let Some(icon) = &icon
+                && !content.is_null()
+            {
+                // SAFETY: AppKit passes a writable rect for the duration of the call.
+                unsafe { *content = NSRect::new(NSPoint::ZERO, icon.size()) };
+            }
+            icon
         }
     }
 
@@ -203,7 +211,7 @@ fn to_screen(window: &NSWindow, a: &Anchor) -> Option<NSRect> {
 /// `frames` are the items' icons in webview coordinates, which the panel zooms from.
 pub fn quick_look(
     mtm: MainThreadMarker,
-    window: &NSWindow,
+    window: Option<&NSWindow>,
     paths: &[String],
     frames: &[Option<Anchor>],
     index: usize,
@@ -212,7 +220,7 @@ pub fn quick_look(
     let panel = unsafe { QLPreviewPanel::sharedPreviewPanel(mtm) };
     let Some(panel) = panel else { return };
     let visible = panel.isVisible();
-    let screen: Vec<_> = frames.iter().map(|f| f.as_ref().and_then(|a| to_screen(window, a))).collect();
+    let screen: Vec<_> = frames.iter().map(|f| f.as_ref().zip(window).and_then(|(a, w)| to_screen(w, a))).collect();
     SOURCE.with_borrow(|slot| {
         if let Some(source) = slot {
             *source.ivars().frames.borrow_mut() = screen.clone();

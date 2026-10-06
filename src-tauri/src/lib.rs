@@ -284,11 +284,11 @@ fn quick_look(
         "close" => QuickLook::Close,
         other => return Err(Error::Msg(format!("unknown quick look action {other}"))),
     };
-    let window = app.get_webview_window("main").ok_or_else(|| Error::Msg("no main window".into()))?;
-    let ptr = window.ns_window().map_err(|e| Error::Msg(e.to_string()))? as usize;
+    // Without the window there are no zoom frames; Quick Look still opens, just fading in.
+    let ptr = app.get_webview_window("main").and_then(|w| w.ns_window().ok()).map(|p| p as usize);
     on_main(&app, move |mtm| {
         // SAFETY: the live NSWindow of the main webview, used on the main thread.
-        let ns_window = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+        let ns_window = ptr.map(|p| unsafe { &*(p as *const objc2_app_kit::NSWindow) });
         macos::quick_look(mtm, ns_window, &paths, &frames, index, action);
         macos::quick_look_visible(mtm)
     })

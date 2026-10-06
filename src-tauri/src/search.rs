@@ -18,7 +18,7 @@ const MAX_WALK: usize = 300_000;
 const CHUNK: usize = 20_000;
 /// Keystrokes within this window reuse the walked index instead of re-walking.
 const INDEX_TTL: Duration = Duration::from_secs(30);
-/// Skipped even when hidden entries are walked; VCS internals are never useful hits.
+/// Directories skipped even when hidden entries are walked; VCS internals are never useful hits.
 const SKIP_DIRS: &[&str] =
     &[".git", ".jj", ".hg", ".svn", "node_modules", "target", "__pycache__", "DerivedData", "Pods"];
 const CONTENT_MIN_CHARS: usize = 3;
@@ -202,6 +202,10 @@ pub fn run(
                 .hidden(!filters.hidden)
                 .git_ignore(true)
                 .filter_entry(|e| {
+                    // Directories only: a submodule's `.git` is a file and still findable.
+                    if !e.file_type().is_some_and(|t| t.is_dir()) {
+                        return true;
+                    }
                     let name = e.file_name().to_string_lossy();
                     !(SKIP_DIRS.contains(&name.as_ref()) || (e.depth() == 1 && name == "Library"))
                 })
@@ -379,6 +383,17 @@ mod tests {
             true
         });
         out
+    }
+
+    #[test]
+    fn skips_vcs_dirs_but_not_files_named_like_them() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("repo/.git")).unwrap();
+        fs::write(d.path().join("repo/.git/gitconfig"), "").unwrap();
+        fs::create_dir(d.path().join("sub")).unwrap();
+        fs::write(d.path().join("sub/.git"), "gitdir: ../.git/modules/sub").unwrap();
+        let shown = Filters { hidden: true, ..Filters::default() };
+        assert_eq!(names(&collect_filtered(d.path(), "git", &shown, &Search::default())), ["sub/.git"]);
     }
 
     #[test]

@@ -244,7 +244,7 @@ async function eject(path: string, name: string) {
 function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dropping }: { section: SectionId; item: Item; active: boolean; dropping: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: path });
   // Unsortable sections (Recent, Volumes) would otherwise announce their rows as disabled.
-  const sortable = attributes["aria-disabled"] ? {} : attributes;
+  const sortAttrs = attributes["aria-disabled"] ? {} : attributes;
   const { navigate, togglePin } = useStore.getState();
   return (
     <div
@@ -264,13 +264,15 @@ function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dro
         isDragging && "relative z-10 bg-raised shadow-lg",
       )}
     >
-      <button {...sortable} onClick={() => navigate(path)} className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left">
+      <button {...sortAttrs} onClick={() => navigate(path)} className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left">
         <Icon size={15} strokeWidth={1.75} className={clsx("shrink-0", active ? "text-accent" : "text-faint group-hover:text-muted")} />
         <span className="min-w-0 flex-1 truncate">{name}</span>
       </button>
       {ejectable && (
         <button
           type="button"
+          // A press here is a click, never the start of a row drag.
+          onPointerDown={(e) => e.stopPropagation()}
           aria-label={`Eject ${name}`}
           title="Eject"
           onClick={() => {
@@ -284,6 +286,8 @@ function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dro
       {section === "pinned" && (
         <button
           type="button"
+          // A press here is a click, never the start of a row drag.
+          onPointerDown={(e) => e.stopPropagation()}
           aria-label={`Unpin ${name}`}
           title="Unpin"
           onClick={() => togglePin(path)}
