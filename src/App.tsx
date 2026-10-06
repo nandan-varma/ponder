@@ -2,7 +2,7 @@ import { homeDir } from "@tauri-apps/api/path";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import clsx from "clsx";
 import { FolderX, SearchX } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { FolderBar } from "./components/FolderBar";
 import { GridView } from "./components/GridView";
 import { ListView } from "./components/ListView";
@@ -10,7 +10,6 @@ import { Preview } from "./components/Preview";
 import { Settings, useAppearance } from "./components/Settings";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
-import { Terminal } from "./components/Terminal";
 import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
 import { listenForExternalDrops, useDropTarget } from "./lib/dnd";
@@ -19,6 +18,9 @@ import { useKeyboard } from "./lib/keyboard";
 import { useDirectorySync, useListing } from "./lib/listing";
 import { installMenuBar } from "./lib/menu";
 import { useStore } from "./lib/store";
+
+// xterm is a large chunk only needed once the terminal is opened.
+const Terminal = lazy(() => import("./components/Terminal").then((m) => ({ default: m.Terminal })));
 
 export default function App() {
   const ready = useStore((s) => s.home !== "");
@@ -60,7 +62,11 @@ export default function App() {
             </div>
             {previewOpen && <Preview />}
           </div>
-          {terminalOpen && <Terminal />}
+          {terminalOpen && (
+            <Suspense>
+              <Terminal />
+            </Suspense>
+          )}
         </main>
       </div>
       <Settings />
