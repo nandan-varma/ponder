@@ -179,12 +179,15 @@ async fn search(
     app: AppHandle,
     root: String,
     query: String,
+    filters: search::Filters,
     limit: usize,
     on_event: Channel<search::Event>,
 ) -> Result<()> {
     let g = app.state::<search::Search>().next();
     blocking(move || {
-        search::run(Path::new(&root), &query, limit, &app.state::<search::Search>(), g, |e| on_event.send(e).is_ok());
+        search::run(Path::new(&root), &query, &filters, limit, &app.state::<search::Search>(), g, |e| {
+            on_event.send(e).is_ok()
+        });
         Ok(())
     })
     .await

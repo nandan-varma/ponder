@@ -1,4 +1,5 @@
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type { Filters } from "./query";
 
 export type Kind = "dir" | "file" | "symlink";
 
@@ -115,10 +116,10 @@ export const api = {
   /** Native warning alert with a destructive `action` button. */
   confirm: (message: string, info: string, action: string) => invoke<boolean>("confirm", { message, info, action }),
   /** Streams results to `onEvent`; starting another search cancels this one. */
-  search: (root: string, query: string, onEvent: (e: SearchEvent) => void, limit = 60) => {
+  search: (root: string, query: string, filters: Filters, onEvent: (e: SearchEvent) => void, limit = 60) => {
     const channel = new Channel<SearchEvent>();
     channel.onmessage = onEvent;
-    return invoke<void>("search", { root, query, limit, onEvent: channel });
+    return invoke<void>("search", { root, query, filters, limit, onEvent: channel });
   },
   watch: (id: string, path: string) => invoke<void>("watch", { id, path }),
   /** Resolves to whether the panel is visible afterwards. */

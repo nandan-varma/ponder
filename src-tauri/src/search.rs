@@ -8,7 +8,7 @@ use grep_searcher::{BinaryDetection, SearcherBuilder, sinks::UTF8};
 use ignore::{WalkBuilder, WalkParallel, WalkState};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::rank;
 
@@ -61,6 +61,36 @@ struct Item {
     is_dir: bool,
     prior: i32,
     size: u64,
+    /// Seconds since modification at walk time.
+    age: u64,
+}
+
+/// Structured filters parsed by the UI (`ext:ts size:>1mb modified:<7d kind:folder`).
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Filters {
+    pub exts: Option<Vec<String>>,
+    /// Folders only (true) or files only (false).
+    pub dir: Option<bool>,
+    pub min_size: Option<u64>,
+    pub max_size: Option<u64>,
+    pub min_age: Option<u64>,
+    pub max_age: Option<u64>,
+}
+
+impl Filters {
+    fn accepts(&self, item: &Item) -> bool {
+        let ext = || {
+            let name = item.rel.rsplit('/').next().unwrap_or(&item.rel);
+            name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).map(|(_, e)| e.to_ascii_lowercase())
+        };
+        self.dir.is_none_or(|d| d == item.is_dir)
+            && self.exts.as_ref().is_none_or(|exts| !item.is_dir && ext().is_some_and(|e| exts.contains(&e)))
+            && self.min_size.is_none_or(|n| !item.is_dir && item.size >= n)
+            && self.max_size.is_none_or(|n| !item.is_dir && item.size <= n)
+            && self.min_age.is_none_or(|n| item.age >= n)
+            && self.max_age.is_none_or(|n| item.age <= n)
+    }
 }
 
 /// Search state: a generation counter so stale searches abort, and the last walked index.
@@ -92,18 +122,23 @@ impl Search {
     }
 }
 
-struct Scorer {
+struct Scorer<'a> {
+    filters: &'a Filters,
     pattern: Pattern,
     matcher: Matcher,
     buf: Vec<char>,
 }
 
-impl Scorer {
-    fn new(query: &str) -> Self {
+impl<'a> Scorer<'a> {
+    fn new(query: &str, filters: &'a Filters) -> Self {
         let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-        Self { pattern, matcher: Matcher::new(Config::DEFAULT.match_paths()), buf: Vec::new() }
+        Self { filters, pattern, matcher: Matcher::new(Config::DEFAULT.match_paths()), buf: Vec::new() }
     }
+    /// `None` when filtered out or not a fuzzy match; an empty query matches everything with its prior.
     fn score(&mut self, item: &Item) -> Option<i32> {
+        if !self.filters.accepts(item) {
+            return None;
+        }
         let s = self.pattern.score(Utf32Str::new(&item.rel, &mut self.buf), &mut self.matcher)?;
         Some(s as i32 + item.prior)
     }
@@ -138,8 +173,16 @@ impl Scorer {
 
 /// Runs a search, streaming events through `emit` (which returns false once the receiver is gone).
 /// Returns early, without `Done`, when superseded by a newer generation.
-pub fn run(root: &Path, query: &str, limit: usize, search: &Search, g: u64, mut emit: impl FnMut(Event) -> bool) {
-    let mut scorer = Scorer::new(query);
+pub fn run(
+    root: &Path,
+    query: &str,
+    filters: &Filters,
+    limit: usize,
+    search: &Search,
+    g: u64,
+    mut emit: impl FnMut(Event) -> bool,
+) {
+    let mut scorer = Scorer::new(query, filters);
     let mut scored = Vec::new();
     let items = match search.cached(root) {
         Some(items) => {
@@ -190,7 +233,7 @@ pub fn run(root: &Path, query: &str, limit: usize, search: &Search, g: u64, mut 
     if !search.is_current(g) || !emit(Event::Names { hits: scorer.top(root, &items, &mut scored, limit), done: true }) {
         return;
     }
-    if query.chars().count() >= CONTENT_MIN_CHARS && !content(root, query, &items, search, g, &mut emit) {
+    if query.chars().count() >= CONTENT_MIN_CHARS && !content(root, query, filters, &items, search, g, &mut emit) {
         return;
     }
     emit(Event::Done);
@@ -220,6 +263,7 @@ fn walk(walker: WalkParallel, root: &Path, tx: mpsc::Sender<Item>, quit: &Atomic
                 .map_or(u64::MAX, |d| d.as_secs());
             let item = Item {
                 prior: rank::prior(&rel, is_dir, entry.depth(), age),
+                age,
                 size: meta.map_or(0, |m| m.len()),
                 rel,
                 is_dir,
@@ -233,6 +277,7 @@ fn walk(walker: WalkParallel, root: &Path, tx: mpsc::Sender<Item>, quit: &Atomic
 fn content(
     root: &Path,
     query: &str,
+    filters: &Filters,
     items: &[Item],
     search: &Search,
     g: u64,
@@ -242,7 +287,7 @@ fn content(
         return true;
     };
     let mut files: Vec<&Item> =
-        items.iter().filter(|i| !i.is_dir && i.size > 0 && i.size <= CONTENT_MAX_SIZE).collect();
+        items.iter().filter(|i| !i.is_dir && i.size > 0 && i.size <= CONTENT_MAX_SIZE && filters.accepts(i)).collect();
     files.sort_by_key(|i| -i.prior);
     files.truncate(CONTENT_MAX_FILES);
 
@@ -310,9 +355,13 @@ mod tests {
     use std::fs;
 
     fn collect(root: &Path, query: &str, s: &Search) -> Vec<Event> {
+        collect_filtered(root, query, &Filters::default(), s)
+    }
+
+    fn collect_filtered(root: &Path, query: &str, filters: &Filters, s: &Search) -> Vec<Event> {
         let g = s.next();
         let mut out = Vec::new();
-        run(root, query, 10, s, g, |e| {
+        run(root, query, filters, 10, s, g, |e| {
             out.push(e);
             true
         });
@@ -346,6 +395,24 @@ mod tests {
         fs::write(root.join("ignored"), "").unwrap();
 
         assert_eq!(names(&collect(root, "app", &Search::default())), ["src/app.ts", "src/deep/app.ts"]);
+    }
+
+    #[test]
+    fn filters_narrow_names_and_allow_an_empty_query() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir(d.path().join("docs")).unwrap();
+        fs::write(d.path().join("docs/a.ts"), "x").unwrap();
+        fs::write(d.path().join("docs/big.ts"), vec![b'x'; 2000]).unwrap();
+        fs::write(d.path().join("docs/a.md"), "x").unwrap();
+        let s = Search::default();
+        let ts = Filters { exts: Some(vec!["ts".into()]), ..Default::default() };
+        assert_eq!(names(&collect_filtered(d.path(), "", &ts, &s)), ["docs/a.ts", "docs/big.ts"]);
+        let small = Filters { max_size: Some(100), ..ts };
+        assert_eq!(names(&collect_filtered(d.path(), "a", &small, &s)), ["docs/a.ts"]);
+        let dirs = Filters { dir: Some(true), ..Default::default() };
+        assert_eq!(names(&collect_filtered(d.path(), "", &dirs, &s)), ["docs"]);
+        let old = Filters { min_age: Some(3600), ..Default::default() };
+        assert!(names(&collect_filtered(d.path(), "", &old, &s)).is_empty());
     }
 
     #[test]
@@ -396,7 +463,7 @@ mod tests {
         let stale = s.next();
         s.next();
         let mut events = 0;
-        run(d.path(), "x", 10, &s, stale, |_| {
+        run(d.path(), "x", &Filters::default(), 10, &s, stale, |_| {
             events += 1;
             true
         });

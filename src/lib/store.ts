@@ -33,6 +33,8 @@ interface State {
   terminalOpen: boolean;
   sidebarWidth: number;
   previewWidth: number;
+  /** Committed search queries, newest first. */
+  recentSearches: string[];
   /** Visible list-view columns after Name, in display order. */
   columns: ColumnId[];
   /** User-set list-view column widths in px. */
@@ -152,6 +154,7 @@ export const useStore = create<State & Actions>()(
         terminalOpen: false,
         sidebarWidth: 220,
         previewWidth: 320,
+        recentSearches: [],
         columns: DEFAULT_COLUMNS,
         columnWidths: {},
         filter: "",
@@ -306,6 +309,7 @@ export const useStore = create<State & Actions>()(
         previewOpen,
         sidebarWidth,
         previewWidth: s.previewWidth,
+        recentSearches: s.recentSearches,
         pinned,
         visits,
         columns: s.columns,

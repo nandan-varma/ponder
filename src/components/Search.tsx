@@ -6,6 +6,7 @@ import { open, selectFirst } from "../lib/commands";
 import { glyphs } from "../lib/keys";
 import { useListing } from "../lib/listing";
 import { basename, dirname, tildify } from "../lib/path";
+import { parseQuery } from "../lib/query";
 import { useStore } from "../lib/store";
 import { rankHits } from "../lib/visits";
 import { FileIcon } from "./FileIcon";
@@ -29,19 +30,29 @@ export function SearchField() {
   const [lines, setLines] = useState<LineHit[]>([]);
   const [busy, setBusy] = useState(false);
   const [active, setActive] = useState(-1);
-  const q = query.trim();
+  const recentSearches = useStore((s) => s.recentSearches);
+  const { text: q, filters, filtered } = parseQuery(query);
+
+  const remember = () => {
+    const value = query.trim();
+    if (!value) return;
+    const recentSearches = [value, ...useStore.getState().recentSearches.filter((s) => s !== value)].slice(0, 10);
+    set({ recentSearches });
+  };
 
   useEffect(() => {
     setActive(-1);
-    if (!q) return setNames([]), setLines([]), setBusy(false);
+    if (!q && !filtered) return setNames([]), setLines([]), setBusy(false);
     let live = true;
     setBusy(true);
+    setNames([]);
+    setLines([]);
     // Debounced so fast typing doesn't start a walk per keystroke; the backend cancels superseded runs.
     const t = setTimeout(() => {
       let found: LineHit[] = [];
       setLines([]);
       api
-        .search(root, q, (e) => {
+        .search(root, q, filters, (e) => {
           if (!live) return;
           // Direct children already show in the narrowed listing.
           if (e.kind === "names") setNames(rankHits(e.hits.filter((h) => h.rel.includes("/")), useStore.getState().visits));
@@ -54,7 +65,7 @@ export function SearchField() {
       live = false;
       clearTimeout(t);
     };
-  }, [root, q]);
+  }, [root, query]);
 
   const results: Result[] = [...names, ...lines.map((l) => ({ path: l.path, isDir: false }))];
 
@@ -85,6 +96,7 @@ export function SearchField() {
       e.preventDefault();
       setActive(Math.max(active - 1, -1));
     } else if (e.key === "Enter") {
+      remember();
       if (!r) toListing();
       else if (e.metaKey) launch(r);
       else reveal(r);
@@ -122,6 +134,7 @@ export function SearchField() {
           onBlur={() => setFocused(false)}
           onKeyDown={onKeyDown}
           placeholder="Search"
+          title="Filter with ext:ts, kind:image, size:>10mb, or modified:<7d"
           spellCheck={false}
           autoComplete="off"
           className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
@@ -135,7 +148,15 @@ export function SearchField() {
         )}
       </label>
 
-      {focused && q && (
+      {focused && !query && recentSearches.length > 0 && (
+        <div onMouseDown={(e) => e.preventDefault()} className="absolute top-full right-0 z-40 mt-1.5 w-72 rounded-xl border border-stroke bg-popover p-1.5 shadow-xl backdrop-blur-2xl">
+          <Heading>Recent searches</Heading>
+          {recentSearches.map((s) => (
+            <button key={s} onClick={() => set({ filter: s })} className="block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs text-muted hover:bg-hover hover:text-fg">{s}</button>
+          ))}
+        </div>
+      )}
+      {focused && (q || filtered) && (
         <div
           onMouseDown={(e) => e.preventDefault()}
           className="absolute top-full right-0 z-40 mt-1.5 flex max-h-[60vh] w-[min(560px,80vw)] flex-col overflow-hidden rounded-xl border border-stroke bg-popover shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-2xl [animation:rise_160ms_var(--ease-out)]"

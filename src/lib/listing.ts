@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { api, type Entry, type GitInfo } from "./api";
+import { matchesFilters, parseQuery } from "./query";
 import { sortEntries } from "./format";
 import { useActiveTab, useStore } from "./store";
 
@@ -25,8 +26,15 @@ export const useListing = create<Listing & { all: Entry[] }>(() => ({
 
 const visible = (all: Entry[]) => {
   const { showHidden, sort, filter, foldersFirst } = useStore.getState();
-  const q = filter.trim().toLowerCase();
-  const shown = all.filter((e) => (showHidden || !e.hidden) && (!q || e.name.toLowerCase().includes(q)));
+  const { text, filters, filtered } = parseQuery(filter);
+  const q = text.toLowerCase();
+  const now = Date.now();
+  const shown = all.filter(
+    (e) =>
+      (showHidden || !e.hidden) &&
+      (!q || e.name.toLowerCase().includes(q)) &&
+      (!filtered || matchesFilters(e, filters, now)),
+  );
   return sortEntries(shown, sort, foldersFirst);
 };
 
