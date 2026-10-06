@@ -244,7 +244,7 @@ function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean
         className="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer opacity-0"
       />
       <span aria-hidden="true" className="h-6 w-10 rounded-full border border-stroke bg-raised shadow-inner transition-colors duration-150 peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-card" />
-      <span aria-hidden="true" className="pointer-events-none absolute left-1 top-1 size-4 rounded-full bg-white shadow-sm transition-transform duration-150 peer-checked:translate-x-4" />
+      <span aria-hidden="true" className="pointer-events-none absolute left-1 top-1 size-4 rounded-full bg-on-accent shadow-sm transition-transform duration-150 peer-checked:translate-x-4" />
     </span>
   );
 }

@@ -19,6 +19,10 @@
   --color-raised: color-mix(in srgb, var(--color-fg) 9%, transparent);
   --color-accent: hsl(211 92% 62%);
   --color-accent-soft: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  /* Filled accent surfaces carrying white text; dark enough for ≥4.5:1 in both themes. */
+  --color-accent-strong: hsl(211 92% 42%);
+  --color-on-accent: #fff;
+  --color-danger: var(--color-git-d);
 
   /* Surfaces, from most to least see-through. */
   --color-chrome: hsl(var(--hue) var(--sat) var(--base-l) / calc(0.55 * var(--tint)));

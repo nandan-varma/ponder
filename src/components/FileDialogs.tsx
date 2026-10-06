@@ -1,53 +1,15 @@
-import clsx from "clsx";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, isDir, type Entry, type Resolve } from "../lib/api";
 import { formatDate, formatSize } from "../lib/format";
 import { basename, join } from "../lib/path";
 import { useConflict, type Conflict } from "../lib/transfer";
 import { FileIcon } from "./FileIcon";
+import { Button, Sheet } from "./ui";
 
 /** Dialogs raised by file operations. */
 export function FileDialogs() {
   const conflict = useConflict();
   return <Sheet open={conflict !== null} onCancel={() => conflict?.answer(null)} label="Name conflict">{conflict && <ConflictBody key={conflict.source} c={conflict} />}</Sheet>;
-}
-
-/** Modal glass sheet: <dialog> traps focus and closes on esc. */
-export function Sheet({ open, onCancel, label, children, className }: { open: boolean; onCancel: () => void; label: string; children: React.ReactNode; className?: string }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (open && !ref.current?.open) ref.current?.showModal();
-    if (!open) ref.current?.close();
-  }, [open]);
-  return (
-    <dialog
-      ref={ref}
-      aria-label={label}
-      onCancel={(e) => {
-        e.preventDefault();
-        onCancel();
-      }}
-      className={clsx(
-        "m-auto max-w-[calc(100vw-32px)] rounded-2xl border border-stroke bg-popover p-0 text-fg shadow-2xl backdrop-blur-xl backdrop:bg-black/20 open:[animation:fade_150ms_ease-out]",
-        className ?? "w-[420px]",
-      )}
-    >
-      {children}
-    </dialog>
-  );
-}
-
-export function Button({ primary, className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) {
-  return (
-    <button
-      {...props}
-      className={clsx(
-        "h-7 rounded-lg px-3 text-xs font-medium transition-colors disabled:opacity-40",
-        primary ? "bg-accent text-white enabled:hover:brightness-110" : "bg-raised text-fg enabled:hover:bg-hover",
-        className,
-      )}
-    />
-  );
 }
 
 function ConflictBody({ c }: { c: Conflict }) {
@@ -71,7 +33,7 @@ function ConflictBody({ c }: { c: Conflict }) {
       </div>
       {c.remaining > 1 && (
         <label className="flex items-center gap-2 text-xs text-muted">
-          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} className="accent-[var(--color-accent)]" />
+          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} className="accent-accent" />
           Apply to all {c.remaining} conflicts
         </label>
       )}

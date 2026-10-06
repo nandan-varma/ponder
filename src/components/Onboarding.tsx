@@ -59,7 +59,7 @@ export function Onboarding() {
           </div>
           <div className="flex gap-2">
             {step > 0 && <button type="button" onClick={() => setStep(step - 1)} className="rounded-lg px-3 py-2 text-[13px] text-muted hover:bg-hover hover:text-fg">Back</button>}
-            <button type="button" onClick={() => step === steps.length - 1 ? finish() : setStep(step + 1)} className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-[13px] font-medium text-white hover:opacity-90">
+            <button type="button" onClick={() => step === steps.length - 1 ? finish() : setStep(step + 1)} className="flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-[13px] font-medium text-on-accent hover:brightness-110">
               {step === steps.length - 1 ? "Start browsing" : "Continue"}<ArrowRight size={14} />
             </button>
           </div>
