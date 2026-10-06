@@ -26,6 +26,7 @@ Agents: take a card, work only in the files your card names (plus minimal glue),
 - [search] Unified smart search (in-place filter + ranked deep names + streamed content).
 - [shell] Settings sheet, sidebar customization, stable frecency Recents.
 - [review] UI/UX + code-quality pass over the above.
+- [front] Lazy terminal chunk, coalesced persisted-store writes, toasted command rejections, navigate-away guards on async selects.
 - [perf] Merged frecency stores into `visits.ts`; parallel listing stat, search walk and grep; coalesced reloads; bounded icon cache.
 
 ### Next
