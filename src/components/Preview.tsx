@@ -9,7 +9,7 @@ import { useListing } from "../lib/listing";
 import { extname } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
 import { hexRows, parseDelimited, prettyJson } from "../lib/preview";
-import { PREVIEW_WIDTH, useStore } from "../lib/store";
+import { PREVIEW_WIDTH, previewCss, useStore } from "../lib/store";
 import { attempt, toast } from "../lib/toast";
 import { FileIcon } from "./FileIcon";
 import { highlight, langLabel, langOf } from "../lib/highlight";
@@ -42,7 +42,7 @@ function useAsync<T>(load: () => Promise<T>, deps: unknown[]): T | null | undefi
 
 export function Preview() {
   const selection = useStore((s) => s.selection);
-  const width = useStore((s) => s.previewWidth);
+  const width = useStore((s) => previewCss(s.previewWidth, s.sidebarWidth));
   const entries = useListing((s) => s.entries);
   const cwd = useListing((s) => s.path);
   const entry = selection.length === 1 ? entries.find((e) => e.path === selection[0]) : undefined;

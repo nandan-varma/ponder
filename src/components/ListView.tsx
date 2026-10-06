@@ -43,8 +43,19 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
   const cursor = selection.at(-1);
   useEffect(() => {
     const i = entries.findIndex((e) => e.path === cursor);
-    if (i >= 0) virtual.scrollToIndex(i, { align: "auto" });
-  }, [cursor, entries, virtual]);
+    if (i < 0) return;
+    // Keep focus with keyboard navigation, but leave search and rename inputs alone.
+    const focusedRow = scrollRef.current?.contains(document.activeElement) &&
+      document.activeElement?.getAttribute("role") === "option";
+    virtual.scrollToIndex(i, { align: "auto" });
+    if (!focusedRow || renaming) return;
+    const frame = requestAnimationFrame(() => {
+      const row = Array.from(scrollRef.current?.querySelectorAll<HTMLElement>("[role=option]") ?? [])
+        .find((el) => el.dataset.path === cursor);
+      row?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [cursor, entries, virtual, renaming]);
 
   // Memoized: the virtualizer re-renders this on every scroll frame.
   const selected = useMemo(() => new Set(selection), [selection]);

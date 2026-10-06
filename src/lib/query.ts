@@ -11,6 +11,8 @@ export interface Filters {
   /** Seconds since last modification. */
   minAge?: number;
   maxAge?: number;
+  /** Walk dotfiles too; set from "show hidden", not parsed from the query. */
+  hidden?: boolean;
 }
 
 export const KINDS: Record<string, string[]> = {

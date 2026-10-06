@@ -94,7 +94,7 @@ describe("tabs", () => {
 test("sanitize drops unknown columns and sort keys and clamps widths", () => {
   const d = useStore.getState();
   const s = sanitize(
-    { columns: ["size", "bogus", "size"], columnWidths: { size: 90, bogus: 1 }, sort: { key: "nope", asc: true }, sidebarWidth: 9999 } as unknown as Parameters<typeof sanitize>[0],
+    { columns: ["size", "bogus", "size"], columnWidths: { size: 90, bogus: 1 }, sort: { key: "nope", asc: true }, sidebarWidth: 9999 },
     d,
   );
   expect(s.columns).toEqual(["size"]);
@@ -102,4 +102,29 @@ test("sanitize drops unknown columns and sort keys and clamps widths", () => {
   expect(s.sort).toEqual(d.sort);
   expect(s.sidebarWidth).toBe(SIDEBAR_WIDTH.max);
   expect(s.previewWidth).toBe(d.previewWidth);
+});
+
+test("sanitize keeps only persisted fields of the right shape", () => {
+  const d = useStore.getState();
+  const s = sanitize(
+    {
+      navigate: "boom",
+      selection: ["/x"],
+      appearance: "purple",
+      columnWidths: { size: 1e9 },
+      tabs: [{ id: "a", path: "/a", back: ["/z"] }, { path: 3 }],
+      activeId: "gone",
+      pinned: ["/p", 4],
+      showHidden: "yes",
+    },
+    d,
+  );
+  expect(s).not.toHaveProperty("navigate");
+  expect(s).not.toHaveProperty("selection");
+  expect(s).not.toHaveProperty("showHidden");
+  expect(s.appearance).toBe(d.appearance);
+  expect(s.columnWidths).toEqual({ size: 600 });
+  expect(s.tabs).toEqual([{ id: "a", path: "/a", back: [], forward: [] }]);
+  expect(s.activeId).toBe("a");
+  expect(s.pinned).toEqual(["/p"]);
 });

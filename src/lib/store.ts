@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist, type PersistStorage } from "zustand/middleware";
-import { COLUMNS, DEFAULT_COLUMNS, type ColumnId } from "./columns";
+import { clampWidth, COLUMNS, DEFAULT_COLUMNS, type ColumnId } from "./columns";
 import type { Sort, SortKey } from "./format";
 import { mergeLegacyFrecency, recordVisit, type Visits } from "./visits";
 
@@ -131,22 +131,65 @@ const MAX_CLOSED = 20;
 /** Shared by the resize handles and Settings sliders. */
 export const SIDEBAR_WIDTH = { min: 170, max: 400 };
 export const PREVIEW_WIDTH = { min: 240, max: 720 };
+/** The file list keeps at least this much room; panes give way when the window is narrow. */
+const LIST_MIN = 280;
+export const sidebarCss = (w: number) =>
+  `clamp(${SIDEBAR_WIDTH.min}px, calc(100vw - ${LIST_MIN + PREVIEW_WIDTH.min}px), ${w}px)`;
+export const previewCss = (w: number, sidebar: number) =>
+  `clamp(${PREVIEW_WIDTH.min}px, calc(100vw - ${sidebarCss(sidebar)} - ${LIST_MIN}px), ${w}px)`;
 const SORT_KEYS: SortKey[] = ["name", "modified", "created", "size", "kind", "ext"];
 const clamp = (v: unknown, { min, max }: { min: number; max: number }, fallback: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
 
-/** Drops persisted values that no longer fit the current shape, so stale storage degrades instead of crashing. */
-export function sanitize(p: Partial<State>, d: State): Partial<State> {
-  const columns = Array.isArray(p.columns) ? p.columns.filter((c): c is ColumnId => c in COLUMNS) : d.columns;
-  const widths = Object.entries(p.columnWidths ?? {}).filter(([k, v]) => k in COLUMNS && typeof v === "number");
-  const sort = p.sort && SORT_KEYS.includes(p.sort.key) ? { key: p.sort.key, asc: !!p.sort.asc } : d.sort;
+const PERSISTED = [
+  "tabs", "activeId", "showHidden", "sort", "previewOpen", "sidebarWidth", "previewWidth", "recentSearches", "pinned",
+  "visits", "columns", "columnWidths", "appearance", "blur", "tint", "defaultView", "foldersFirst", "editor", "shell",
+  "terminalFontSize", "hiddenSections", "collapsedSections", "hiddenPlaces", "placeOrder", "onboardingComplete",
+] as const satisfies readonly (keyof State)[];
+type Persisted = Pick<State, (typeof PERSISTED)[number]>;
+const SECTIONS: SectionId[] = ["pinned", "places", "recent", "volumes"];
+const oneOf = <T,>(v: unknown, options: readonly T[], fallback: T) => (options.includes(v as T) ? (v as T) : fallback);
+const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+const isTab = (t: unknown): t is Tab =>
+  !!t && typeof (t as Tab).id === "string" && typeof (t as Tab).path === "string";
+
+/**
+ * Keeps only known persisted fields whose values fit the current shape, so stale or
+ * hand-edited storage degrades to defaults instead of crashing or replacing actions.
+ */
+export function sanitize(raw: unknown, d: State): Partial<State> {
+  const p = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const out: Partial<Persisted> = {};
+  for (const k of PERSISTED) {
+    // Same JSON type as the default (array vs object included), else the default stands.
+    if (k in p && typeof p[k] === typeof d[k] && Array.isArray(p[k]) === Array.isArray(d[k])) Object.assign(out, { [k]: p[k] });
+  }
+  const tabs = (out.tabs ?? []).filter(isTab).map((t) => ({ id: t.id, path: t.path, back: [], forward: [] }));
+  const columns = (out.columns ?? d.columns).filter((c): c is ColumnId => c in COLUMNS);
+  const widths = Object.entries(out.columnWidths ?? {}).flatMap(([k, v]) =>
+    k in COLUMNS && typeof v === "number" && Number.isFinite(v) ? [[k, clampWidth(k as ColumnId, v)]] : [],
+  );
+  const sort = out.sort && SORT_KEYS.includes(out.sort.key) ? { key: out.sort.key, asc: !!out.sort.asc } : d.sort;
   return {
-    ...p,
+    ...out,
+    tabs,
+    activeId: tabs.some((t) => t.id === out.activeId) ? out.activeId : (tabs[0]?.id ?? ""),
     columns: [...new Set(columns)],
     columnWidths: Object.fromEntries(widths),
     sort,
-    sidebarWidth: clamp(p.sidebarWidth, SIDEBAR_WIDTH, d.sidebarWidth),
-    previewWidth: clamp(p.previewWidth, PREVIEW_WIDTH, d.previewWidth),
+    sidebarWidth: clamp(out.sidebarWidth, SIDEBAR_WIDTH, d.sidebarWidth),
+    previewWidth: clamp(out.previewWidth, PREVIEW_WIDTH, d.previewWidth),
+    blur: clamp(out.blur, { min: 0, max: 60 }, d.blur),
+    tint: clamp(out.tint, { min: 0.5, max: 1.15 }, d.tint),
+    terminalFontSize: clamp(out.terminalFontSize, { min: 9, max: 20 }, d.terminalFontSize),
+    appearance: oneOf(out.appearance, ["system", "light", "dark"] as const, d.appearance),
+    defaultView: oneOf(out.defaultView, ["list", "grid"] as const, d.defaultView),
+    recentSearches: strings(out.recentSearches ?? d.recentSearches),
+    pinned: strings(out.pinned ?? d.pinned),
+    hiddenPlaces: strings(out.hiddenPlaces ?? d.hiddenPlaces),
+    placeOrder: strings(out.placeOrder ?? d.placeOrder),
+    hiddenSections: strings(out.hiddenSections ?? d.hiddenSections).filter((x): x is SectionId => SECTIONS.includes(x as SectionId)),
+    collapsedSections: strings(out.collapsedSections ?? d.collapsedSections).filter((x): x is SectionId => SECTIONS.includes(x as SectionId)),
   };
 }
 const uid = () => crypto.randomUUID();
@@ -324,7 +367,7 @@ export const useStore = create<State & Actions>()(
         if (version < 3) s = { ...s, visits: mergeLegacyFrecency(s.visits ?? {}) };
         return s as never;
       },
-      merge: (persisted, current) => ({ ...current, ...sanitize((persisted ?? {}) as Partial<State>, current) }),
+      merge: (persisted, current) => ({ ...current, ...sanitize(persisted, current) }),
       partialize: ({ tabs, activeId, showHidden, sort, previewOpen, sidebarWidth, pinned, visits, ...s }) => ({
         tabs: tabs.map((t) => ({ ...t, back: [], forward: [] })),
         activeId,

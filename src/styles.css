@@ -51,7 +51,7 @@
     --base-l: 96%;
     --card-l: 99%;
     --fg-l: 14%;
-    --color-accent: hsl(211 92% 45%);
+    --color-accent: hsl(211 92% 42%);
     --color-muted: color-mix(in srgb, var(--color-fg) 72%, transparent);
     --color-faint: color-mix(in srgb, var(--color-fg) 63%, transparent);
     --color-git-m: #b07809;

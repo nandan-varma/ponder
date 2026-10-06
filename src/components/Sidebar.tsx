@@ -11,7 +11,7 @@ import { PIN_ZONE } from "../lib/dropTarget";
 import { basename } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
 import { rankRecents } from "../lib/visits";
-import { SIDEBAR_WIDTH, useActiveTab, useStore, type SectionId } from "../lib/store";
+import { sidebarCss, SIDEBAR_WIDTH, useActiveTab, useStore, type SectionId } from "../lib/store";
 import { attempt, toast } from "../lib/toast";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -111,7 +111,7 @@ export function Sidebar({ dropTarget }: { dropTarget: string | null }) {
 
   return (
     <aside
-      style={{ width: s.sidebarWidth }}
+      style={{ width: sidebarCss(s.sidebarWidth) }}
       className="relative flex shrink-0 flex-col"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -243,10 +243,13 @@ async function eject(path: string, name: string) {
 
 function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dropping }: { section: SectionId; item: Item; active: boolean; dropping: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: path });
+  // Unsortable sections (Recent, Volumes) would otherwise announce their rows as disabled.
+  const sortable = attributes["aria-disabled"] ? {} : attributes;
   const { navigate, togglePin } = useStore.getState();
   return (
     <div
       ref={setNodeRef}
+      {...listeners}
       style={{ transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined, transition }}
       data-drop={path}
       title={path}
@@ -261,7 +264,7 @@ function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dro
         isDragging && "relative z-10 bg-raised shadow-lg",
       )}
     >
-      <button {...attributes} {...listeners} onClick={() => navigate(path)} className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left">
+      <button {...sortable} onClick={() => navigate(path)} className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left">
         <Icon size={15} strokeWidth={1.75} className={clsx("shrink-0", active ? "text-accent" : "text-faint group-hover:text-muted")} />
         <span className="min-w-0 flex-1 truncate">{name}</span>
       </button>
