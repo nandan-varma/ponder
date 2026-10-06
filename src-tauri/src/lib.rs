@@ -265,13 +265,8 @@ async fn search(
 }
 
 #[tauri::command]
-fn watch(app: AppHandle, watchers: State<watch::Watchers>, id: String, path: String) -> Result<()> {
-    watchers.watch(app, id, Path::new(&path))
-}
-
-#[tauri::command]
-fn unwatch(watchers: State<watch::Watchers>, id: String) {
-    watchers.unwatch(&id);
+fn watch(app: AppHandle, watcher: State<watch::Watcher>, path: String) -> Result<()> {
+    watcher.watch(app, Path::new(&path))
 }
 
 #[cfg(target_os = "macos")]
@@ -460,7 +455,7 @@ pub fn run() {
                 )
                 .build(),
         )
-        .manage(watch::Watchers::default())
+        .manage(watch::Watcher::default())
         .manage(search::Search::default());
 
     #[cfg(target_os = "macos")]
@@ -521,7 +516,6 @@ pub fn run() {
             git_remote_url,
             search,
             watch,
-            unwatch,
             #[cfg(target_os = "macos")]
             quick_look,
             #[cfg(target_os = "macos")]
