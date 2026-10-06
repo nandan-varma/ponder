@@ -220,7 +220,8 @@ export const commands: Command[] = [
   { id: "view.reload", title: "Reload", group: "View", shortcut: "mod+r", run: () => reload() },
 
   // Open
-  { id: "open.vscode", title: "Open in VS Code", group: "Open", shortcut: "mod+shift+o", run: openIn("Visual Studio Code") },
+  { id: "open.editor", title: "Open in Editor", group: "Open", shortcut: "mod+shift+o", run: () => openIn(st().editor)() },
+  { id: "open.vscode", title: "Open in VS Code", group: "Open", run: openIn("Visual Studio Code") },
   { id: "open.cursor", title: "Open in Cursor", group: "Open", run: openIn("Cursor") },
   { id: "open.zed", title: "Open in Zed", group: "Open", run: openIn("Zed") },
   { id: "open.terminal", title: "Open in Terminal", group: "Open", run: () => attempt(() => openPath(cwd(), "Terminal")) },
@@ -233,6 +234,7 @@ export const commands: Command[] = [
   },
 
   // Window
+  { id: "window.settings", title: "Settings…", group: "Window", shortcut: "mod+,", run: () => st().set({ settingsOpen: true }) },
   { id: "window.newTab", title: "New Tab", group: "Window", shortcut: "mod+t", run: () => st().newTab() },
   { id: "window.closeTab", title: "Close Tab", group: "Window", shortcut: "mod+w", run: () => (st().tabs.length > 1 ? st().closeTab() : getCurrentWindow().close()) },
   { id: "window.nextTab", title: "Next Tab", group: "Window", shortcut: "ctrl+tab", alt: ["mod+shift+]"], run: () => st().cycleTab(1) },

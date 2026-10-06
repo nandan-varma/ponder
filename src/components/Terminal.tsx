@@ -27,7 +27,7 @@ export function Terminal() {
   useEffect(() => {
     const term = new XTerm({
       fontFamily: '"SF Mono", Menlo, monospace',
-      fontSize: 12,
+      fontSize: useStore.getState().terminalFontSize,
       lineHeight: 1.25,
       cursorBlink: true,
       allowProposedApi: true,
@@ -40,7 +40,7 @@ export function Terminal() {
     term.open(host.current!);
     fit.fit();
 
-    const shell = spawn("/bin/zsh", ["-l"], {
+    const shell = spawn(useStore.getState().shell || "/bin/zsh", ["-l"], {
       cols: term.cols,
       rows: term.rows,
       cwd,
@@ -57,10 +57,17 @@ export function Terminal() {
     ro.observe(host.current!);
     const onScheme = () => (term.options.theme = dark.matches ? DARK : LIGHT);
     dark.addEventListener("change", onScheme);
+    const unsub = useStore.subscribe((s, prev) => {
+      if (s.terminalFontSize !== prev.terminalFontSize) {
+        term.options.fontSize = s.terminalFontSize;
+        fit.fit();
+      }
+    });
     term.focus();
 
     return () => {
       ro.disconnect();
+      unsub();
       dark.removeEventListener("change", onScheme);
       shell.kill();
       term.dispose();

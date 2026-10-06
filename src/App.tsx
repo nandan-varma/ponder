@@ -7,6 +7,7 @@ import { FolderBar } from "./components/FolderBar";
 import { GridView } from "./components/GridView";
 import { ListView } from "./components/ListView";
 import { Preview } from "./components/Preview";
+import { Settings, useAppearance } from "./components/Settings";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { Terminal } from "./components/Terminal";
@@ -36,6 +37,7 @@ export default function App() {
 
   useDirectorySync();
   useKeyboard();
+  useAppearance();
 
   if (!ready) return null;
 
@@ -57,6 +59,7 @@ export default function App() {
           {terminalOpen && <Terminal />}
         </main>
       </div>
+      <Settings />
       <Toasts />
     </div>
   );

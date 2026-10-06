@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Sort } from "./format";
+import { recordVisit, type Visit } from "./recents";
 
 export interface Tab {
   id: string;
@@ -10,6 +11,8 @@ export interface Tab {
 }
 
 export type View = "list" | "grid";
+export type Appearance = "system" | "light" | "dark";
+export type SectionId = "pinned" | "places" | "recent" | "volumes";
 
 interface State {
   home: string;
@@ -31,8 +34,27 @@ interface State {
   /** Search query: narrows the current folder's listing in place; cleared on navigation. */
   filter: string;
   pinned: string[];
-  /** Most recently visited folders, newest first. */
-  recent: string[];
+  /** Folder visit stats, ranked by frecency for the Recent section. */
+  visits: Record<string, Visit>;
+  settingsOpen: boolean;
+
+  // Settings
+  appearance: Appearance;
+  /** WindowServer blur radius behind the window. */
+  blur: number;
+  /** Multiplier on surface tint opacity. */
+  tint: number;
+  defaultView: View;
+  foldersFirst: boolean;
+  /** App name passed to `open -a`. */
+  editor: string;
+  shell: string;
+  terminalFontSize: number;
+  hiddenSections: SectionId[];
+  collapsedSections: SectionId[];
+  hiddenPlaces: string[];
+  /** User order of Places by path; unknown places go last. */
+  placeOrder: string[];
 }
 
 interface Actions {
@@ -50,7 +72,6 @@ interface Actions {
   togglePin(path: string): void;
 }
 
-const RECENT_LIMIT = 8;
 const uid = () => crypto.randomUUID();
 const newTab = (path: string): Tab => ({ id: uid(), path, back: [], forward: [] });
 
@@ -62,8 +83,7 @@ export const useStore = create<State & Actions>()(
         set((s) => ({ tabs: s.tabs.map((t) => (t.id === s.activeId ? { ...t, ...patch } : t)) }));
       const resetSelection = (select?: string) =>
         set({ selection: select ? [select] : [], anchor: select ?? null, renaming: null, filter: "" });
-      const visit = (path: string) =>
-        set((s) => ({ recent: [path, ...s.recent.filter((p) => p !== path)].slice(0, RECENT_LIMIT) }));
+      const visit = (path: string) => set((s) => ({ visits: recordVisit(s.visits, path, Date.now()) }));
 
       return {
         home: "",
@@ -81,10 +101,23 @@ export const useStore = create<State & Actions>()(
         sidebarWidth: 220,
         filter: "",
         pinned: [],
-        recent: [],
+        visits: {},
+        settingsOpen: false,
+        appearance: "system",
+        blur: 24,
+        tint: 1,
+        defaultView: "list",
+        foldersFirst: true,
+        editor: "Visual Studio Code",
+        shell: "/bin/zsh",
+        terminalFontSize: 12,
+        hiddenSections: [],
+        collapsedSections: [],
+        hiddenPlaces: [],
+        placeOrder: [],
 
         init(home) {
-          set({ home });
+          set({ home, view: get().defaultView });
           if (!get().tabs.length) {
             const tab = newTab(home);
             set({ tabs: [tab], activeId: tab.id });
@@ -149,8 +182,14 @@ export const useStore = create<State & Actions>()(
     },
     {
       name: "ponder",
-      version: 1,
-      partialize: ({ tabs, activeId, showHidden, view, sort, previewOpen, sidebarWidth, pinned, recent }) => ({
+      version: 2,
+      migrate: (old) => {
+        const { recent = [], ...rest } = old as { recent?: string[] };
+        const now = Date.now();
+        // Seed frecency from the old newest-first list.
+        return { ...rest, visits: Object.fromEntries(recent.map((p, i) => [p, { count: 1, last: now - i }])) } as never;
+      },
+      partialize: ({ tabs, activeId, showHidden, view, sort, previewOpen, sidebarWidth, pinned, visits, ...s }) => ({
         tabs: tabs.map((t) => ({ ...t, back: [], forward: [] })),
         activeId,
         showHidden,
@@ -159,7 +198,19 @@ export const useStore = create<State & Actions>()(
         previewOpen,
         sidebarWidth,
         pinned,
-        recent,
+        visits,
+        appearance: s.appearance,
+        blur: s.blur,
+        tint: s.tint,
+        defaultView: s.defaultView,
+        foldersFirst: s.foldersFirst,
+        editor: s.editor,
+        shell: s.shell,
+        terminalFontSize: s.terminalFontSize,
+        hiddenSections: s.hiddenSections,
+        collapsedSections: s.collapsedSections,
+        hiddenPlaces: s.hiddenPlaces,
+        placeOrder: s.placeOrder,
       }),
     },
   ),

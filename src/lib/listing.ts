@@ -24,10 +24,10 @@ export const useListing = create<Listing & { all: Entry[] }>(() => ({
 }));
 
 const visible = (all: Entry[]) => {
-  const { showHidden, sort, filter } = useStore.getState();
+  const { showHidden, sort, filter, foldersFirst } = useStore.getState();
   const q = filter.trim().toLowerCase();
   const shown = all.filter((e) => (showHidden || !e.hidden) && (!q || e.name.toLowerCase().includes(q)));
-  return sortEntries(shown, sort);
+  return sortEntries(shown, sort, foldersFirst);
 };
 
 /** Reloads the listing; keeps the old entries on screen until the new ones land. */
@@ -53,6 +53,7 @@ export function useDirectorySync() {
   const path = tab?.path;
   const showHidden = useStore((s) => s.showHidden);
   const sort = useStore((s) => s.sort);
+  const foldersFirst = useStore((s) => s.foldersFirst);
   const filter = useStore((s) => s.filter);
 
   useEffect(() => {
@@ -69,5 +70,5 @@ export function useDirectorySync() {
 
   useEffect(() => {
     useListing.setState((s) => ({ entries: visible(s.all) }));
-  }, [showHidden, sort, filter]);
+  }, [showHidden, sort, filter, foldersFirst]);
 }

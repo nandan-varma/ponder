@@ -49,7 +49,7 @@ export function useKeyboard() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
-      if (e.isComposing || s.renaming || isEditable(e.target)) return;
+      if (e.isComposing || s.settingsOpen || s.renaming || isEditable(e.target)) return;
 
       const cmd = commands.find((c) => [c.shortcut, ...(c.alt ?? [])].some((k) => k && matches(e, k)));
       if (cmd) {
