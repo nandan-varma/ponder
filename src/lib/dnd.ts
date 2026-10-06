@@ -105,10 +105,11 @@ export function listenForExternalDrops() {
 }
 
 async function pinFolders(paths: string[]) {
-  const { pinned, togglePin } = useStore.getState();
   const entries = await Promise.all(paths.map((p) => api.stat(p).catch(() => null)));
   const dirs = entries.flatMap((e) => (e && isDir(e) ? [e.path] : []));
   if (!dirs.length) return toast("Only folders can be pinned");
+  // Read after the await: togglePin on an already-pinned folder would unpin it.
+  const { pinned, togglePin } = useStore.getState();
   dirs.filter((p) => !pinned.includes(p)).forEach(togglePin);
 }
 
