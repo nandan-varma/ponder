@@ -282,7 +282,9 @@ fn copy_with_progress(
         }
         let mut input = fs::File::open(from)?;
         let mut output = fs::OpenOptions::new().write(true).create_new(true).open(to)?;
-        let mut buf = [0u8; 1024 * 1024];
+        // On the heap: a stack array would be reserved in every recursion frame and overflow
+        // the blocking pool's 2 MiB stacks a few folders deep. Small files get small buffers.
+        let mut buf = vec![0u8; (meta.len() as usize).clamp(1, 1024 * 1024)];
         progress.current = from.to_string_lossy().into_owned();
         loop {
             if cancelled() {
@@ -582,6 +584,26 @@ mod tests {
         fs::write(d.path().join("a 2.txt"), "").unwrap();
         assert_eq!(unique_path(d.path(), "a.txt"), d.path().join("a 3.txt"));
         assert_eq!(unique_path(d.path(), "b.txt"), d.path().join("b.txt"));
+    }
+
+    #[test]
+    fn streamed_copy_of_deep_tree_fits_a_small_stack() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("src");
+        let deep = (0..16).fold(src.clone(), |p, i| p.join(i.to_string()));
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("f"), "x").unwrap();
+        let dest = d.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+        // The size of tokio's blocking pool threads, which run transfers.
+        let out = std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(move || transfer_with_progress(&[src], &dest, false, |_| Resolve::Keep, |_| {}, || false, true))
+            .unwrap()
+            .join()
+            .unwrap()
+            .unwrap();
+        assert_eq!(out.created.len(), 1);
     }
 
     #[test]
