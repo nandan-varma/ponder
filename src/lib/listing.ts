@@ -5,7 +5,7 @@ import { api, type Entry, type GitInfo } from "./api";
 import { matchesFilters, parseQuery } from "./query";
 import { sortEntries } from "./format";
 import { dirname } from "./path";
-import { useActiveTab, useStore } from "./store";
+import { isSettings, useActiveTab, useStore } from "./store";
 
 interface Listing {
   path: string;
@@ -117,7 +117,7 @@ export function useDirectorySync() {
   const filter = useStore((s) => s.filter);
 
   useEffect(() => {
-    if (!path) return;
+    if (!path || isSettings(path)) return;
     // Per-child git badges belong to the old folder; the branch chip can stay until the new status lands.
     useListing.setState(({ git }) => ({ path, loading: true, error: null, git: git && { ...git, status: {} } }));
     void reload(path);

@@ -14,6 +14,11 @@ export interface Tab {
 export type View = "list" | "grid";
 export type Appearance = "system" | "light" | "dark";
 export type Density = "compact" | "comfortable";
+export type DateFormat = "relative" | "absolute";
+
+/** The Settings page is a tab at this pseudo-path, so tab switching and navigation leave it naturally. */
+export const SETTINGS = "ponder://settings";
+export const isSettings = (path?: string) => path === SETTINGS;
 export type SectionId = "pinned" | "places" | "recent" | "volumes";
 
 interface State {
@@ -45,7 +50,6 @@ interface State {
   pinned: string[];
   /** Visited folders and opened files: Recent and search ranking (see `visits.ts`). */
   visits: Visits;
-  settingsOpen: boolean;
   onboardingComplete: boolean;
   /** The path bar is a text field (Go to Folder). */
   pathEditing: boolean;
@@ -69,6 +73,20 @@ interface State {
   editor: string;
   shell: string;
   terminalFontSize: number;
+  /** App name for Open in Terminal. */
+  terminalApp: string;
+  /** Hue of the accent color, 0–360. */
+  accentHue: number;
+  /** List date columns: "2h ago" or full dates. */
+  dateFormat: DateFormat;
+  confirmTrash: boolean;
+  /** Where ⌘T opens. */
+  newTabFolder: "current" | "home";
+  gitBadges: boolean;
+  /** Quick Look thumbnails for images in the icon view. */
+  thumbnails: boolean;
+  /** Search also greps file contents. */
+  searchContents: boolean;
   hiddenSections: SectionId[];
   collapsedSections: SectionId[];
   hiddenPlaces: string[];
@@ -86,6 +104,8 @@ interface Actions {
   /** Closes every tab but `id`, or only those after it. */
   closeOtherTabs(id: string, rightOnly?: boolean): void;
   reopenTab(): void;
+  /** Focuses the Settings tab, opening one if needed. */
+  openSettings(): void;
   duplicateTab(id?: string): void;
   moveTab(id: string, to: number): void;
   /** Jumps `steps` entries through the active tab's history: negative is back. */
@@ -170,11 +190,18 @@ const SORT_KEYS: SortKey[] = ["name", "modified", "created", "size", "kind", "ex
 const clamp = (v: unknown, { min, max }: { min: number; max: number }, fallback: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
 
-const PERSISTED = [
-  "tabs", "activeId", "showHidden", "sort", "previewOpen", "sidebarWidth", "previewWidth", "recentSearches", "pinned",
-  "visits", "columns", "columnWidths", "appearance", "blur", "tint", "defaultView", "density", "fontSize", "foldersFirst", "editor", "shell",
-  "terminalFontSize", "hiddenSections", "collapsedSections", "hiddenPlaces", "placeOrder", "onboardingComplete",
+/** User configuration, stored in `~/.ponder/settings.json` (see `settingsFile.ts`). */
+export const SETTINGS_KEYS = [
+  "appearance", "accentHue", "blur", "tint", "density", "fontSize", "defaultView", "showHidden", "foldersFirst",
+  "sort", "columns", "dateFormat", "gitBadges", "thumbnails", "previewOpen", "confirmTrash", "newTabFolder",
+  "searchContents", "editor", "terminalApp", "shell", "terminalFontSize", "hiddenSections", "hiddenPlaces", "pinned",
 ] as const satisfies readonly (keyof State)[];
+/** Session state, kept in app storage. */
+const SESSION_KEYS = [
+  "tabs", "activeId", "sidebarWidth", "previewWidth", "recentSearches", "visits", "columnWidths",
+  "collapsedSections", "placeOrder", "onboardingComplete",
+] as const satisfies readonly (keyof State)[];
+const PERSISTED = [...SETTINGS_KEYS, ...SESSION_KEYS];
 type Persisted = Pick<State, (typeof PERSISTED)[number]>;
 const SECTION_IDS: SectionId[] = ["pinned", "places", "recent", "volumes"];
 const oneOf = <T,>(v: unknown, options: readonly T[], fallback: T) => (options.includes(v as T) ? (v as T) : fallback);
@@ -217,6 +244,9 @@ export function sanitize(raw: unknown, d: State): Partial<State> {
     blur: clamp(out.blur, { min: 0, max: 60 }, d.blur),
     tint: clamp(out.tint, { min: 0.5, max: 1.15 }, d.tint),
     terminalFontSize: clamp(out.terminalFontSize, { min: 9, max: 20 }, d.terminalFontSize),
+    accentHue: Math.round(clamp(out.accentHue, { min: 0, max: 360 }, d.accentHue)),
+    dateFormat: oneOf(out.dateFormat, ["relative", "absolute"] as const, d.dateFormat),
+    newTabFolder: oneOf(out.newTabFolder, ["current", "home"] as const, d.newTabFolder),
     appearance: oneOf(out.appearance, ["system", "light", "dark"] as const, d.appearance),
     defaultView: oneOf(out.defaultView, ["list", "grid"] as const, d.defaultView),
     density: oneOf(out.density, ["compact", "comfortable"] as const, d.density),
@@ -269,7 +299,6 @@ export const useStore = create<State & Actions>()(
         filter: "",
         pinned: [],
         visits: {},
-        settingsOpen: false,
         onboardingComplete: false,
         closedTabs: [],
         gridColumns: 1,
@@ -284,6 +313,14 @@ export const useStore = create<State & Actions>()(
         editor: "Visual Studio Code",
         shell: "/bin/zsh",
         terminalFontSize: 12,
+        terminalApp: "Terminal",
+        accentHue: 211,
+        dateFormat: "relative",
+        confirmTrash: false,
+        newTabFolder: "current",
+        gitBadges: true,
+        thumbnails: true,
+        searchContents: true,
         hiddenSections: [],
         collapsedSections: [],
         hiddenPlaces: [],
@@ -301,7 +338,7 @@ export const useStore = create<State & Actions>()(
           if (!tab || tab.path === path) return;
           patchActive({ path, back: [...tab.back, tab.path], forward: [] });
           resetSelection(select);
-          get().visit(path);
+          if (!isSettings(path)) get().visit(path);
         },
         back() {
           get().go(-1);
@@ -310,7 +347,9 @@ export const useStore = create<State & Actions>()(
           get().go(1);
         },
         newTab(path) {
-          const tab = newTab(path ?? active()?.path ?? get().home);
+          const here = active()?.path;
+          const fallback = get().newTabFolder === "home" || isSettings(here) ? get().home : here;
+          const tab = newTab(path ?? fallback ?? get().home);
           set((s) => ({ tabs: [...s.tabs, tab], activeId: tab.id }));
           resetSelection();
         },
@@ -340,6 +379,11 @@ export const useStore = create<State & Actions>()(
             closedTabs: [...s.closedTabs, ...gone].slice(-MAX_CLOSED),
           }));
           if (switching) resetSelection();
+        },
+        openSettings() {
+          const tab = get().tabs.find((t) => isSettings(t.path));
+          if (tab) get().selectTab(tab.id);
+          else get().newTab(SETTINGS);
         },
         reopenTab() {
           const tab = get().closedTabs.at(-1);
@@ -404,8 +448,8 @@ export const useStore = create<State & Actions>()(
       storage: storage as never,
       version: 3,
       merge: (persisted, current) => ({ ...current, ...sanitize(persisted, current) }),
-      // PERSISTED is the one list of stored fields; tab history stays out.
-      partialize: (s) => ({ ...Object.fromEntries(PERSISTED.map((k) => [k, s[k]])), tabs: persistedTabs(s.tabs) }) as Persisted,
+      // Settings live in ~/.ponder; app storage keeps the session. Tab history stays out.
+      partialize: (s) => ({ ...Object.fromEntries(SESSION_KEYS.map((k) => [k, s[k]])), tabs: persistedTabs(s.tabs) }) as Persisted,
     },
   ),
 );

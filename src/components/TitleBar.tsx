@@ -7,7 +7,7 @@ import { PanelRight, Plus, SquareTerminal, X } from "lucide-react";
 import { useDropTarget } from "../lib/dnd";
 import { popupMenu, type Item } from "../lib/menu";
 import { basename } from "../lib/path";
-import { useStore, type Tab } from "../lib/store";
+import { isSettings, useStore, type Tab } from "../lib/store";
 import { IconButton, useSortSensors } from "./ui";
 
 /** Window chrome: tabs live here, beside the traffic lights, like a browser. */
@@ -45,7 +45,7 @@ export function TitleBar() {
                   tab={t}
                   active={t.id === activeId}
                   closable={tabs.length > 1}
-                  label={t.path === home ? "Home" : basename(t.path)}
+                  label={isSettings(t.path) ? "Settings" : t.path === home ? "Home" : basename(t.path)}
                   dropping={dropTarget === t.path}
                 />
               ))}

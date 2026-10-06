@@ -10,7 +10,8 @@ import { Preview } from "./components/Preview";
 import { Settings } from "./components/Settings";
 import { useAppearance } from "./lib/useAppearance";
 import { openPrivacySettings } from "./lib/api";
-import { attempt } from "./lib/toast";
+import { attempt, toast } from "./lib/toast";
+import { syncSettingsFile } from "./lib/settingsFile";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { TitleBar } from "./components/TitleBar";
@@ -25,7 +26,7 @@ import { useKeyboard } from "./lib/keyboard";
 import { reload, useDirectorySync, useListing } from "./lib/listing";
 import { installMenuBar } from "./lib/menu";
 import { basename } from "./lib/path";
-import { useActiveTab, useStore } from "./lib/store";
+import { isSettings, useActiveTab, useStore } from "./lib/store";
 
 // xterm is a large chunk only needed once the terminal is opened.
 const Terminal = lazy(() => import("./components/Terminal").then((m) => ({ default: m.Terminal })));
@@ -34,18 +35,24 @@ export default function App() {
   const ready = useStore((s) => s.home !== "");
   const previewOpen = useStore((s) => s.previewOpen);
   const terminalOpen = useStore((s) => s.terminalOpen);
-  const settingsOpen = useStore((s) => s.settingsOpen);
   const activePath = useActiveTab()?.path;
+  const settingsOpen = isSettings(activePath);
   const [focused, setFocused] = useState(true);
   const dropTarget = useDropTarget();
 
   useEffect(() => {
-    void homeDir().then((h) => useStore.getState().init(h));
+    // Settings load before the first render, so the window opens with them applied.
+    const unSettings = homeDir().then(async (h) => {
+      const stop = await syncSettingsFile(h).catch((e: unknown) => (toast(`Settings file: ${String(e)}`, "error"), undefined));
+      useStore.getState().init(h);
+      return stop;
+    });
     const unFocus = getCurrentWindow().onFocusChanged(({ payload }) => setFocused(payload));
     const unDrop = listenForExternalDrops();
     const unMenu = installMenuBar();
     return () => {
       void unMenu.then((f) => f());
+      void unSettings.then((f) => f?.());
       void unFocus.then((f) => f());
       void unDrop.then((f) => f());
     };

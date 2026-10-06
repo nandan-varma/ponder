@@ -32,10 +32,10 @@
   --color-stroke: color-mix(in srgb, var(--color-fg) 8%, transparent);
   --color-hover: color-mix(in srgb, var(--color-fg) 6%, transparent);
   --color-raised: color-mix(in srgb, var(--color-fg) 9%, transparent);
-  --color-accent: hsl(211 92% 62%);
+  --color-accent: hsl(var(--accent-hue) 92% 62%);
   --color-accent-soft: color-mix(in srgb, var(--color-accent) 22%, transparent);
   /* Filled accent surfaces carrying white text; dark enough for ≥4.5:1 in both themes. */
-  --color-accent-strong: hsl(211 92% 42%);
+  --color-accent-strong: hsl(var(--accent-hue) 92% 42%);
   --color-on-accent: #fff;
   --color-danger: var(--color-git-d);
 
@@ -62,6 +62,8 @@
   --hue: 240;
   /* Tint opacity multiplier, set from Settings. */
   --tint: 1;
+  /* Accent hue, set from Settings. */
+  --accent-hue: 211;
   --sat: 4%;
   --base-l: 8%;
   --card-l: 11%;
@@ -74,7 +76,7 @@
     --base-l: 96%;
     --card-l: 99%;
     --fg-l: 14%;
-    --color-accent: hsl(211 92% 42%);
+    --color-accent: hsl(var(--accent-hue) 92% 42%);
     --color-muted: color-mix(in srgb, var(--color-fg) 78%, transparent);
     --color-faint: color-mix(in srgb, var(--color-fg) 66%, transparent);
     /* Darker than GitHub's light palette so 10px badges stay ≥4.5:1, hover included. */
@@ -218,6 +220,11 @@ body,
 .glass-divider-left {
   border-left: 1px solid var(--color-stroke);
   box-shadow: inset 1px 0 0 var(--glass-edge);
+}
+
+.glass-divider-right {
+  border-right: 1px solid var(--color-stroke);
+  box-shadow: inset -1px 0 0 var(--glass-edge);
 }
 
 .glass-control-active {

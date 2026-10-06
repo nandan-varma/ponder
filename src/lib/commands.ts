@@ -90,6 +90,8 @@ async function create(kind: "dir" | "file") {
 export async function trashSelection() {
   const paths = selected();
   if (!paths.length) return;
+  const what = paths.length === 1 ? `“${basename(paths[0]!)}”` : `${paths.length} items`;
+  if (st().confirmTrash && !(await api.confirm(`Move ${what} to the Trash?`, "You can undo this with ⌘Z.", "Move to Trash"))) return;
   const entries = useListing.getState().entries;
   const last = entries.findIndex((e) => e.path === paths.at(-1));
   const trashed = await attempt(() => api.trash(paths));
@@ -385,7 +387,7 @@ export const commands: Command[] = [
   { id: "open.vscode", title: "Open in VS Code", group: "Open", run: openIn("Visual Studio Code") },
   { id: "open.cursor", title: "Open in Cursor", group: "Open", run: openIn("Cursor") },
   { id: "open.zed", title: "Open in Zed", group: "Open", run: openIn("Zed") },
-  { id: "open.terminal", title: "Open in Terminal", group: "Open", shortcut: "alt+mod+t", run: () => attempt(() => openPath(cwd(), "Terminal")) },
+  { id: "open.terminal", title: "Open in Terminal", group: "Open", shortcut: "alt+mod+t", run: () => attempt(() => openPath(cwd(), st().terminalApp.trim() || "Terminal")) },
   {
     id: "open.finder",
     title: "Reveal in Finder",
@@ -395,7 +397,7 @@ export const commands: Command[] = [
   },
 
   // Window
-  { id: "app.settings", title: "Settings…", group: "App", shortcut: "mod+,", run: () => st().set({ settingsOpen: true }) },
+  { id: "app.settings", title: "Settings…", group: "App", shortcut: "mod+,", run: () => st().openSettings() },
   { id: "window.newTab", title: "New Tab", group: "Window", shortcut: "mod+t", run: () => st().newTab() },
   { id: "window.closeTab", title: "Close Tab", group: "Window", shortcut: "mod+w", run: () => (st().tabs.length > 1 ? st().closeTab() : getCurrentWindow().close()) },
   {

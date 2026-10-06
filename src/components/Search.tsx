@@ -53,7 +53,7 @@ export function SearchField() {
       let found: LineHit[] = [];
       setLines([]);
       api
-        .search(root, q, { ...filters, hidden: showHidden }, (e) => {
+        .search(root, q, { ...filters, hidden: showHidden, contents: useStore.getState().searchContents }, (e) => {
           if (!live) return;
           // Direct children already show in the narrowed listing.
           if (e.kind === "names") setNames(rankHits(e.hits.filter((h) => h.rel.includes("/")), useStore.getState().visits));

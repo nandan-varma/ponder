@@ -405,6 +405,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_pty::init())
         .plugin(tauri_plugin_drag::init())
         // Size, position and full screen survive relaunches. Not decorations or

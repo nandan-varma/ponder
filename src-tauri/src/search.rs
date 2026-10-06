@@ -83,6 +83,8 @@ pub struct Filters {
     /// Walk dotfiles too, matching the folder listing's "show hidden".
     #[serde(default)]
     pub hidden: bool,
+    /// Grep file contents after names; off when the user disables content search.
+    pub contents: Option<bool>,
 }
 
 impl Filters {
@@ -270,7 +272,8 @@ pub fn run(
     if !search.is_current(g) || !emit(Event::Names { hits: scorer.top(root, &items, &mut scored, limit), done: true }) {
         return;
     }
-    if query.chars().count() >= CONTENT_MIN_CHARS && !content(root, query, filters, &items, search, g, &mut emit) {
+    let grep = filters.contents != Some(false) && query.chars().count() >= CONTENT_MIN_CHARS;
+    if grep && !content(root, query, filters, &items, search, g, &mut emit) {
         return;
     }
     emit(Event::Done);

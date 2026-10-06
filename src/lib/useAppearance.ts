@@ -13,6 +13,8 @@ export function useAppearance() {
   const density = useStore((s) => s.density);
   const fontSize = useStore((s) => s.fontSize);
   useEffect(() => document.documentElement.style.setProperty("--tint", String(tint)), [tint]);
+  const accentHue = useStore((s) => s.accentHue);
+  useEffect(() => document.documentElement.style.setProperty("--accent-hue", String(accentHue)), [accentHue]);
   useEffect(() => {
     const root = document.documentElement.style;
     root.setProperty("--ui-scale", String(fontSize / 13));

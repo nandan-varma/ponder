@@ -33,6 +33,8 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const marqueeActive = useRef(false);
   const density = useStore((s) => s.density);
+  const badges = useStore((s) => s.gitBadges);
+  const thumbnails = useStore((s) => s.thumbnails);
   const fontSize = useStore((s) => s.fontSize);
   const tile = useMemo(() => tileSize(density, fontSize), [density, fontSize]);
   const { w: TILE_W, h: TILE_H } = tile;
@@ -132,7 +134,8 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
                 renaming={renaming === entry.path}
                 dimmed={cutSet.has(entry.path)}
                 dropping={dropTarget === entry.path}
-                git={git?.status[entry.name]}
+                git={badges ? git?.status[entry.name] : undefined}
+                thumbnail={thumbnails}
               />
             ))}
           </div>
@@ -152,7 +155,9 @@ const Tile = memo(function Tile({
   dimmed,
   dropping,
   git,
+  thumbnail,
 }: {
+  thumbnail: boolean;
   entry: Entry;
   size: TileSize;
   selected: boolean;
@@ -189,7 +194,7 @@ const Tile = memo(function Tile({
           dropping && "bg-accent-soft ring-1 ring-accent",
         )}
       >
-        <FileIcon entry={entry} size={size.icon} thumbnail />
+        <FileIcon entry={entry} size={size.icon} thumbnail={thumbnail} />
         {git && (
           <span className="absolute top-1 right-1 grid min-w-4 place-items-center rounded-full bg-popover px-1 py-px shadow-sm">
             <GitBadge status={git} folder={false} />

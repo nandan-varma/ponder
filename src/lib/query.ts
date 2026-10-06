@@ -13,6 +13,8 @@ export interface Filters {
   maxAge?: number;
   /** Walk dotfiles too; set from "show hidden", not parsed from the query. */
   hidden?: boolean;
+  /** Grep file contents too (default); a setting, not parsed from the query. */
+  contents?: boolean;
 }
 
 export const KINDS: Record<string, string[]> = {

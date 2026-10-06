@@ -14,6 +14,12 @@
     { "identifier": "opener:allow-open-path", "allow": [{ "path": "**" }] },
     "opener:allow-reveal-item-in-dir",
     { "identifier": "opener:allow-open-url", "allow": [{ "url": "x-apple.systempreferences:*" }] },
+    { "identifier": "fs:allow-mkdir", "allow": [{ "path": "$HOME/.ponder" }] },
+    { "identifier": "fs:allow-read-text-file", "allow": [{ "path": "$HOME/.ponder/**" }] },
+    { "identifier": "fs:allow-write-text-file", "allow": [{ "path": "$HOME/.ponder/**" }] },
+    { "identifier": "fs:allow-exists", "allow": [{ "path": "$HOME/.ponder/**" }] },
+    { "identifier": "fs:allow-watch", "allow": [{ "path": "$HOME/.ponder/**" }] },
+    "fs:allow-unwatch",
     "pty:default",
     "drag:default"
   ]

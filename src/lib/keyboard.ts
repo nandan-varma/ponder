@@ -1,10 +1,10 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import type { Entry } from "./api";
-import { commands, quickLook, runFromMenu, runFromKey } from "./commands";
+import { commands, quickLook, runFromMenu, runFromKey, type Command } from "./commands";
 import { matches } from "./keys";
 import { useListing } from "./listing";
-import { useStore } from "./store";
+import { isSettings, useStore } from "./store";
 
 function moveCursor(delta: number, extend: boolean) {
   const { entries } = useListing.getState();
@@ -84,24 +84,25 @@ export const modalOpen = () => document.querySelector("dialog[open]") !== null;
 export const isEditable = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, .xterm") !== null);
 
-const textField = (t: EventTarget | null) =>
-  t instanceof HTMLElement && t.matches("input:not([type=checkbox]):not([type=range]), select, textarea");
+/** The Settings tab has no files: only app and window commands apply there. */
+export const settingsActive = () => {
+  const s = useStore.getState();
+  return isSettings(s.tabs.find((t) => t.id === s.activeId)?.path);
+};
+export const blockedInSettings = (c: Command) => settingsActive() && c.group !== "App" && c.group !== "Window";
 
 export function useKeyboard() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
-      // App shortcuts are off in Settings; esc closes it unless a text field or select wants it.
-      if (s.settingsOpen && e.key === "Escape" && !e.isComposing && !modalOpen() && !textField(e.target)) {
-        return s.set({ settingsOpen: false });
-      }
-      if (e.isComposing || s.settingsOpen || s.renaming || isEditable(e.target) || modalOpen()) return;
+      if (e.isComposing || s.renaming || isEditable(e.target) || modalOpen()) return;
 
       const cmd = commands.find((c) => [c.shortcut, ...(c.alt ?? [])].some((k) => k && matches(e, k)));
-      if (cmd) {
+      if (cmd && !blockedInSettings(cmd)) {
         e.preventDefault();
         return runFromKey(cmd);
       }
+      if (settingsActive()) return;
 
       const cols = s.view === "grid" ? s.gridColumns : 1;
       const nav: Record<string, () => void> = {

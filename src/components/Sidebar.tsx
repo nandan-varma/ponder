@@ -11,7 +11,7 @@ import { PIN_ZONE } from "../lib/dropTarget";
 import { basename } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
 import { rankRecents } from "../lib/visits";
-import { resizedWidth, sidebarCss, SIDEBAR_WIDTH, useActiveTab, useStore, type SectionId } from "../lib/store";
+import { isSettings, resizedWidth, sidebarCss, SIDEBAR_WIDTH, useActiveTab, useStore, type SectionId } from "../lib/store";
 import { attempt, toast } from "../lib/toast";
 import { Splitter, useSortSensors } from "./ui";
 
@@ -90,7 +90,7 @@ export function Sidebar({ dropTarget }: { dropTarget: string | null }) {
     })),
   );
   const current = useActiveTab()?.path;
-  const settingsOpen = useStore((state) => state.settingsOpen);
+  const settingsOpen = isSettings(current);
 
   const hidden = new Set(s.hiddenPlaces);
   const places = ordered(rawPlaces, s.placeOrder).filter((p) => !hidden.has(p.path));
@@ -128,7 +128,7 @@ export function Sidebar({ dropTarget }: { dropTarget: string | null }) {
         )}
       </nav>
       <div className="glass-divider-top mx-2 mb-2 pt-2">
-        <button type="button" onClick={() => s.set({ settingsOpen: true })}
+        <button type="button" onClick={() => useStore.getState().openSettings()}
           aria-current={settingsOpen ? "page" : undefined}
           className={clsx("flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-body", settingsOpen ? "glass-sidebar-active text-fg" : "border border-transparent text-muted hover:bg-hover hover:text-fg")}
         ><Settings2 size={16} />Settings</button>

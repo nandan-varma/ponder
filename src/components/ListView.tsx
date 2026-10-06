@@ -27,6 +27,8 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
   const widths = useStore((s) => s.columnWidths);
   const template = useMemo(() => gridTemplate(cols, widths), [cols, widths]);
   const row = useStore((s) => rowHeight(s.density, s.fontSize));
+  const absolute = useStore((s) => s.dateFormat === "absolute");
+  const badges = useStore((s) => s.gitBadges);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
 
@@ -88,7 +90,8 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
                 renaming={renaming === entry.path}
                 dimmed={cutSet.has(entry.path)}
                 dropping={dropTarget === entry.path}
-                git={git?.status[entry.name]}
+                git={badges ? git?.status[entry.name] : undefined}
+                absolute={absolute}
               />
             );
           })}
@@ -99,13 +102,14 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
 }
 
 /** Plain-text cell value, shared by rendering and auto-fit. */
-function cellText(id: ColumnId, e: Entry) {
+function cellText(id: ColumnId, e: Entry, absolute: boolean) {
+  const date = absolute ? formatDate : formatAge;
   const folder = isDir(e);
   switch (id) {
     case "modified":
-      return formatAge(e.modified);
+      return date(e.modified);
     case "created":
-      return formatAge(e.created);
+      return date(e.created);
     case "size":
       return folder ? "" : formatSize(e.size);
     case "kind":
@@ -235,7 +239,7 @@ function ResizeHandle({ id }: { id: ColumnId }) {
   const onDoubleClick = () => {
     const entries = useListing.getState().entries;
     const { columnWidths, set } = useStore.getState();
-    set({ columnWidths: { ...columnWidths, [id]: fitWidth(id, entries.map((e) => cellText(id, e)), measurer()) } });
+    set({ columnWidths: { ...columnWidths, [id]: fitWidth(id, entries.map((e) => cellText(id, e, useStore.getState().dateFormat === "absolute")), measurer()) } });
   };
   const width = useStore((s) => columnWidth(id, s.columnWidths));
   return (
@@ -281,7 +285,9 @@ const Row = memo(function Row({
   index,
   count,
   tabbable,
+  absolute,
 }: {
+  absolute: boolean;
   entry: Entry;
   index: number;
   count: number;
@@ -353,7 +359,7 @@ const Row = memo(function Row({
             title={id === "modified" ? formatDate(entry.modified) : id === "created" ? formatDate(entry.created) : undefined}
             className={clsx("truncate px-2 text-xs text-muted tabular-nums", COLUMNS[id].right && "text-right")}
           >
-            {cellText(id, entry)}
+            {cellText(id, entry, absolute)}
           </span>
         ),
       )}

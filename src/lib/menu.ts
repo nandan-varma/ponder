@@ -14,7 +14,7 @@ import {
 import { openPath } from "@tauri-apps/plugin-opener";
 import { api, iconUrl } from "./api";
 import { command, commands, run, runFromMenu, type Command } from "./commands";
-import { isEditable, modalOpen } from "./keyboard";
+import { blockedInSettings, isEditable, modalOpen } from "./keyboard";
 import { useListing } from "./listing";
 import { useStore } from "./store";
 import { attempt } from "./toast";
@@ -168,7 +168,8 @@ const TEXT_KEYS = /\+(Backspace|Up|Down|Left|Right)$/;
  * while Settings is open, and text-editing accelerators while a field has focus.
  */
 const blocked = (c: Command) =>
-  ((useStore.getState().settingsOpen || modalOpen()) && c.group !== "App") ||
+  (modalOpen() && c.group !== "App") ||
+  blockedInSettings(c) ||
   (isEditable(document.activeElement) && TEXT_KEYS.test(menuAccelerator(c) ?? ""));
 
 /** The macOS menu bar, generated from the command registry. */
