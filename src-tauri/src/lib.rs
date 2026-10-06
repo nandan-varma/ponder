@@ -240,7 +240,8 @@ async fn git_remote_url(path: String) -> Result<Option<String>> {
 #[cfg(target_os = "macos")]
 #[tauri::command]
 async fn confirm(app: AppHandle, message: String, info: String, action: String) -> Result<bool> {
-    on_main(&app, move |mtm| macos::confirm(mtm, &message, &info, &action))
+    // The modal can stay up indefinitely; wait for it on the blocking pool, not an async worker.
+    blocking(move || on_main(&app, move |mtm| macos::confirm(mtm, &message, &info, &action))).await
 }
 
 /// Streams ranked name hits, then content hits; a newer search cancels this one.
