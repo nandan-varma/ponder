@@ -128,7 +128,12 @@ function TextOrIcon({ entry, ext }: { entry: Entry; ext: string }) {
 
   useEffect(() => {
     let live = true;
-    if (text) void highlight(text.text, ext || entry.name).then((h) => live && setHtml(h));
+    setHtml(null);
+    if (text)
+      highlight(text.text, ext || entry.name).then(
+        (h) => live && setHtml(h),
+        () => {}, // fall back to plain text
+      );
     return () => {
       live = false;
     };
