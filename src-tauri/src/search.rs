@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
 use grep_regex::RegexMatcherBuilder;
 use grep_searcher::{BinaryDetection, SearcherBuilder, sinks::UTF8};
-use ignore::WalkBuilder;
+use ignore::{WalkBuilder, WalkParallel, WalkState};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use serde::Serialize;
@@ -24,6 +24,8 @@ const CONTENT_MAX_FILES: usize = 20_000;
 const CONTENT_MAX_SIZE: u64 = 2 * 1024 * 1024;
 const CONTENT_MAX_HITS: usize = 200;
 const HITS_PER_FILE: usize = 3;
+/// Content hits are batched over this interval to keep Channel messages few.
+const FLUSH_EVERY: Duration = Duration::from_millis(60);
 
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -79,9 +81,14 @@ impl Search {
         self.generation.load(Ordering::SeqCst) == g
     }
     fn cached(&self, root: &Path) -> Option<Arc<Vec<Item>>> {
-        let guard = self.index.lock().unwrap();
+        let mut guard = self.index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (r, at, items) = guard.as_ref()?;
-        (r == root && at.elapsed() < INDEX_TTL).then(|| items.clone())
+        if r == root && at.elapsed() < INDEX_TTL {
+            return Some(items.clone());
+        }
+        // A stale index of up to MAX_WALK paths is tens of MB; don't keep it until the next walk ends.
+        *guard = None;
+        None
     }
 }
 
@@ -102,8 +109,12 @@ impl Scorer {
     }
     /// Best `limit` matches, with highlight indices computed only for those.
     fn top(&mut self, root: &Path, items: &[Item], scored: &mut [(i32, usize)], limit: usize) -> Vec<Hit> {
-        // Shorter paths win ties: `src/app.ts` beats `src/deep/nested/app.ts`.
-        scored.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(items[a.1].rel.len().cmp(&items[b.1].rel.len())));
+        // Shorter paths win ties: `src/app.ts` beats `src/deep/nested/app.ts`. The walk is
+        // parallel, so the final key makes the order independent of arrival order.
+        scored.sort_unstable_by(|a, b| {
+            let (x, y) = (&items[a.1].rel, &items[b.1].rel);
+            b.0.cmp(&a.0).then(x.len().cmp(&y.len())).then_with(|| x.cmp(y))
+        });
         scored
             .iter()
             .take(limit)
@@ -136,48 +147,43 @@ pub fn run(root: &Path, query: &str, limit: usize, search: &Search, g: u64, mut 
             items
         }
         None => {
-            let mut items = Vec::new();
-            let now = SystemTime::now();
-            let walk = WalkBuilder::new(root)
+            // Directory reads are spread over cores; this thread scores and streams as items arrive.
+            let walker = WalkBuilder::new(root)
                 .hidden(true)
                 .git_ignore(true)
                 .filter_entry(|e| {
                     let name = e.file_name().to_string_lossy();
                     !(SKIP_DIRS.contains(&name.as_ref()) || (e.depth() == 1 && name == "Library"))
                 })
-                .build();
-            for entry in walk.filter_map(|e| e.ok()).skip(1).take(MAX_WALK) {
-                let Ok(rel) = entry.path().strip_prefix(root) else { continue };
-                let rel = rel.to_string_lossy().into_owned();
-                let meta = entry.metadata().ok();
-                let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
-                let age = meta
-                    .as_ref()
-                    .and_then(|m| m.modified().ok())
-                    .and_then(|t| now.duration_since(t).ok())
-                    .map_or(u64::MAX, |d| d.as_secs());
-                let item = Item {
-                    prior: rank::prior(&rel, is_dir, entry.depth(), age),
-                    size: meta.map_or(0, |m| m.len()),
-                    rel,
-                    is_dir,
-                };
-                if let Some(s) = scorer.score(&item) {
-                    scored.push((s, items.len()));
-                }
-                items.push(item);
-                if items.len() % CHUNK == 0 {
-                    if !search.is_current(g) {
-                        return;
+                .build_parallel();
+            let quit = AtomicBool::new(false);
+            let (tx, rx) = mpsc::channel::<Item>();
+            let walked = std::thread::scope(|s| {
+                s.spawn(|| walk(walker, root, tx, &quit));
+                let mut items = Vec::new();
+                for item in &rx {
+                    if let Some(s) = scorer.score(&item) {
+                        scored.push((s, items.len()));
                     }
-                    let hits = scorer.top(root, &items, &mut scored, limit);
-                    if !emit(Event::Names { hits, done: false }) {
-                        return;
+                    items.push(item);
+                    if items.len() == MAX_WALK {
+                        break;
+                    }
+                    if items.len() % CHUNK == 0
+                        && (!search.is_current(g)
+                            || !emit(Event::Names { hits: scorer.top(root, &items, &mut scored, limit), done: false }))
+                    {
+                        quit.store(true, Ordering::Relaxed);
+                        return None;
                     }
                 }
-            }
+                quit.store(true, Ordering::Relaxed);
+                Some(items)
+            });
+            let Some(items) = walked else { return };
             let items = Arc::new(items);
-            *search.index.lock().unwrap() = Some((root.to_path_buf(), Instant::now(), items.clone()));
+            *search.index.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some((root.to_path_buf(), Instant::now(), items.clone()));
             items
         }
     };
@@ -190,7 +196,40 @@ pub fn run(root: &Path, query: &str, limit: usize, search: &Search, g: u64, mut 
     emit(Event::Done);
 }
 
-/// Greps file contents, most likely files first. Returns false when cancelled.
+/// Sends every entry under `root` (excluding it) until the receiver hangs up or `quit` is set.
+fn walk(walker: WalkParallel, root: &Path, tx: mpsc::Sender<Item>, quit: &AtomicBool) {
+    let now = SystemTime::now();
+    walker.run(|| {
+        let tx = tx.clone();
+        Box::new(move |entry| {
+            if quit.load(Ordering::Relaxed) {
+                return WalkState::Quit;
+            }
+            let Ok(entry) = entry else { return WalkState::Continue };
+            let Ok(rel) = entry.path().strip_prefix(root) else { return WalkState::Continue };
+            if entry.depth() == 0 {
+                return WalkState::Continue;
+            }
+            let rel = rel.to_string_lossy().into_owned();
+            let meta = entry.metadata().ok();
+            let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
+            let age = meta
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| now.duration_since(t).ok())
+                .map_or(u64::MAX, |d| d.as_secs());
+            let item = Item {
+                prior: rank::prior(&rel, is_dir, entry.depth(), age),
+                size: meta.map_or(0, |m| m.len()),
+                rel,
+                is_dir,
+            };
+            if tx.send(item).is_ok() { WalkState::Continue } else { WalkState::Quit }
+        })
+    });
+}
+
+/// Greps file contents on every core, most likely files first. Returns false when cancelled.
 fn content(
     root: &Path,
     query: &str,
@@ -202,45 +241,67 @@ fn content(
     let Ok(matcher) = RegexMatcherBuilder::new().case_smart(true).fixed_strings(true).build(query) else {
         return true;
     };
-    let mut searcher = SearcherBuilder::new().binary_detection(BinaryDetection::quit(0)).line_number(true).build();
     let mut files: Vec<&Item> =
         items.iter().filter(|i| !i.is_dir && i.size > 0 && i.size <= CONTENT_MAX_SIZE).collect();
     files.sort_by_key(|i| -i.prior);
+    files.truncate(CONTENT_MAX_FILES);
 
-    let (mut batch, mut total, mut flushed) = (Vec::new(), 0, Instant::now());
-    for item in files.into_iter().take(CONTENT_MAX_FILES) {
-        if !search.is_current(g) {
-            return false;
+    // Workers claim files in priority order and send each file's hits; this thread batches and emits.
+    let (next, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
+    let (tx, rx) = mpsc::channel::<Vec<LineHit>>();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            let tx = tx.clone();
+            let (files, matcher, next, stop) = (&files, &matcher, &next, &stop);
+            s.spawn(move || {
+                let mut searcher =
+                    SearcherBuilder::new().binary_detection(BinaryDetection::quit(0)).line_number(true).build();
+                while !stop.load(Ordering::Relaxed) && search.is_current(g) {
+                    let Some(item) = files.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                    let path = root.join(&item.rel);
+                    let mut hits = Vec::new();
+                    let _ = searcher.search_path(
+                        matcher,
+                        &path,
+                        UTF8(|line, text| {
+                            hits.push(LineHit {
+                                path: path.to_string_lossy().into_owned(),
+                                rel: item.rel.clone(),
+                                line,
+                                text: text.trim().chars().take(200).collect(),
+                            });
+                            Ok(hits.len() < HITS_PER_FILE)
+                        }),
+                    );
+                    if !hits.is_empty() && tx.send(hits).is_err() {
+                        break;
+                    }
+                }
+            });
         }
-        let path = root.join(&item.rel);
-        let mut n = 0;
-        let _ = searcher.search_path(
-            &matcher,
-            &path,
-            UTF8(|line, text| {
-                n += 1;
-                batch.push(LineHit {
-                    path: path.to_string_lossy().into_owned(),
-                    rel: item.rel.clone(),
-                    line,
-                    text: text.trim().chars().take(200).collect(),
-                });
-                Ok(n < HITS_PER_FILE)
-            }),
-        );
-        total += n;
-        let full = total >= CONTENT_MAX_HITS;
-        if !batch.is_empty() && (full || flushed.elapsed() > Duration::from_millis(60)) {
-            if !emit(Event::Content { hits: std::mem::take(&mut batch) }) {
-                return false;
+        drop(tx);
+
+        let (mut batch, mut total, mut flushed) = (Vec::new(), 0, Instant::now());
+        let mut ok = true;
+        for hits in &rx {
+            if !search.is_current(g) {
+                break;
             }
-            flushed = Instant::now();
+            total += hits.len();
+            batch.extend(hits);
+            let full = total >= CONTENT_MAX_HITS;
+            if full || flushed.elapsed() > FLUSH_EVERY {
+                ok = emit(Event::Content { hits: std::mem::take(&mut batch) });
+                flushed = Instant::now();
+            }
+            if full || !ok {
+                break;
+            }
         }
-        if full {
-            return true;
-        }
-    }
-    batch.is_empty() || emit(Event::Content { hits: batch })
+        stop.store(true, Ordering::Relaxed);
+        ok && search.is_current(g) && (batch.is_empty() || emit(Event::Content { hits: batch }))
+    })
 }
 
 #[cfg(test)]
@@ -312,6 +373,20 @@ mod tests {
             .collect();
         assert_eq!(hits, [("a.txt", 2, "needle here")]);
         assert!(matches!(events.last(), Some(Event::Done)));
+    }
+
+    #[test]
+    fn parallel_content_search_stops_near_the_hit_cap() {
+        let d = tempfile::tempdir().unwrap();
+        for i in 0..CONTENT_MAX_HITS * 2 {
+            fs::write(d.path().join(format!("{i}.txt")), "needle\n").unwrap();
+        }
+        let n: usize = collect(d.path(), "needle", &Search::default())
+            .iter()
+            .map(|e| if let Event::Content { hits } = e { hits.len() } else { 0 })
+            .sum();
+        let threads = std::thread::available_parallelism().unwrap().get();
+        assert!((CONTENT_MAX_HITS..CONTENT_MAX_HITS + threads * HITS_PER_FILE).contains(&n), "{n}");
     }
 
     #[test]

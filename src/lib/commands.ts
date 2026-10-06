@@ -3,7 +3,6 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, isDir, type Entry } from "./api";
-import { bump } from "./frecency";
 import { reload, useListing } from "./listing";
 import { basename, dirname } from "./path";
 import { useStore } from "./store";
@@ -32,8 +31,8 @@ const selectedEntries = () => {
 
 /** Folders navigate; files open in their default app. */
 export function open(entry: Pick<Entry, "path" | "targetKind" | "name">) {
-  bump(entry.path);
   if (isDir(entry) && !entry.name.endsWith(".app")) return st().navigate(entry.path);
+  st().visit(entry.path, true);
   return attempt(() => openPath(entry.path));
 }
 

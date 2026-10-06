@@ -30,8 +30,29 @@ const visible = (all: Entry[]) => {
   return sortEntries(shown, sort, foldersFirst);
 };
 
-/** Reloads the listing; keeps the old entries on screen until the new ones land. */
-export async function reload(path = useListing.getState().path) {
+/** One load per folder at a time; calls during it share a single follow-up load. */
+const inflight = new Map<string, { run: Promise<void>; again?: Promise<void> }>();
+
+function start(path: string) {
+  const slot: { run: Promise<void>; again?: Promise<void> } = {
+    run: load(path).finally(() => inflight.get(path) === slot && inflight.delete(path)),
+  };
+  inflight.set(path, slot);
+  return slot.run;
+}
+
+/**
+ * Reloads the listing; keeps the old entries on screen until the new ones land.
+ * Bursts of fs-change events coalesce instead of queueing a listing per event,
+ * and the returned promise still settles only after a load that began after the call.
+ */
+export function reload(path = useListing.getState().path): Promise<void> {
+  const slot = inflight.get(path);
+  if (!slot) return start(path);
+  return (slot.again ??= slot.run.then(() => start(path)));
+}
+
+async function load(path: string) {
   try {
     const [all, git] = await Promise.all([api.listDir(path), api.gitInfo(path).catch(() => null)]);
     if (useListing.getState().path !== path) return;

@@ -3,11 +3,11 @@ import { LoaderCircle, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type Hit, type LineHit } from "../lib/api";
 import { open, selectFirst } from "../lib/commands";
-import { bump, rankHits } from "../lib/frecency";
 import { glyphs } from "../lib/keys";
 import { useListing } from "../lib/listing";
 import { basename, dirname, tildify } from "../lib/path";
 import { useStore } from "../lib/store";
+import { rankHits } from "../lib/visits";
 import { FileIcon } from "./FileIcon";
 import { Kbd } from "./ui";
 
@@ -44,7 +44,7 @@ export function SearchField() {
         .search(root, q, (e) => {
           if (!live) return;
           // Direct children already show in the narrowed listing.
-          if (e.kind === "names") setNames(rankHits(e.hits.filter((h) => h.rel.includes("/"))));
+          if (e.kind === "names") setNames(rankHits(e.hits.filter((h) => h.rel.includes("/")), useStore.getState().visits));
           else if (e.kind === "content") setLines((found = [...found, ...e.hits]));
           else setBusy(false);
         })
@@ -67,10 +67,10 @@ export function SearchField() {
     selectFirst();
   };
   const reveal = ({ path, isDir }: Result) => {
-    bump(path);
     input.current?.blur();
-    if (isDir) useStore.getState().navigate(path);
-    else useStore.getState().navigate(dirname(path), path);
+    if (isDir) return useStore.getState().navigate(path);
+    useStore.getState().visit(path, true);
+    useStore.getState().navigate(dirname(path), path);
   };
   const launch = ({ path, isDir }: Result) => void open({ path, name: basename(path), targetKind: isDir ? "dir" : "file" });
 
