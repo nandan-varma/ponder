@@ -11,10 +11,28 @@ import { useStore } from "../lib/store";
 import { toast } from "../lib/toast";
 import { Splitter } from "./ui";
 
-// Transparent so the terminal sits on the same glass as the card.
-const LIGHT: ITheme = { background: "#00000000", foreground: "#23232a", cursor: "#2d7ff9", selectionBackground: "#2d7ff940" };
-const DARK: ITheme = { background: "#00000000", foreground: "#e9e9ee", cursor: "#5aa2fb", selectionBackground: "#5aa2fb40" };
 const dark = window.matchMedia("(prefers-color-scheme: dark)");
+
+/** A theme token resolved to the rgb() string xterm can parse. */
+function token(name: string) {
+  const probe = document.createElement("span");
+  probe.style.color = `var(${name})`;
+  document.body.append(probe);
+  const color = getComputedStyle(probe).color;
+  probe.remove();
+  return color;
+}
+
+/** Built from the theme tokens, so it follows light/dark; transparent so the terminal sits on the card's glass. */
+function theme(): ITheme {
+  const accent = token("--color-accent");
+  return {
+    background: "#00000000",
+    foreground: token("--color-fg"),
+    cursor: accent,
+    selectionBackground: accent.replace("rgb(", "rgba(").replace(")", ", 0.25)"),
+  };
+}
 
 const clampHeight = (h: number) => Math.min(window.innerHeight - 200, Math.max(120, h));
 const quote = (p: string) => `'${p.replaceAll("'", `'\\''`)}'`;
@@ -37,7 +55,7 @@ export function Terminal() {
       allowProposedApi: true,
       macOptionIsMeta: true,
       allowTransparency: true,
-      theme: dark.matches ? DARK : LIGHT,
+      theme: theme(),
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -66,7 +84,7 @@ export function Terminal() {
 
     const ro = new ResizeObserver(() => fit.fit());
     ro.observe(host.current!);
-    const onScheme = () => (term.options.theme = dark.matches ? DARK : LIGHT);
+    const onScheme = () => (term.options.theme = theme());
     dark.addEventListener("change", onScheme);
     const unsub = useStore.subscribe((s, prev) => {
       if (s.terminalFontSize !== prev.terminalFontSize) {
