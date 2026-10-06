@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { accepts, PIN_ZONE, targetAt, transferable } from "./dropTarget";
+import { SETTINGS, tagPath } from "./store";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -25,5 +26,13 @@ describe("drop targets", () => {
     expect(accepts(["/home/a"], "/home/a/subfolder")).toBe(false);
     expect(accepts(["/home/a"], "/elsewhere")).toBe(true);
     expect(accepts(paths, PIN_ZONE)).toBe(true);
+  });
+});
+
+describe("pseudo-path targets", () => {
+  it("lets a tag take any items and Settings take none", () => {
+    expect(accepts(["/home/a"], tagPath("Work / Red"))).toBe(true);
+    expect(accepts([], tagPath("Red"))).toBe(false);
+    expect(accepts(["/home/a"], SETTINGS)).toBe(false);
   });
 });

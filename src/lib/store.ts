@@ -19,7 +19,13 @@ export type DateFormat = "relative" | "absolute";
 /** The Settings page is a tab at this pseudo-path, so tab switching and navigation leave it naturally. */
 export const SETTINGS = "ponder://settings";
 export const isSettings = (path?: string) => path === SETTINGS;
-export type SectionId = "pinned" | "places" | "recent" | "volumes";
+/** A Finder tag is a pseudo-folder listing everything Spotlight finds with it. */
+const TAG = "ponder://tag/";
+export const tagPath = (name: string) => TAG + encodeURIComponent(name);
+export const tagName = (path?: string) => (path?.startsWith(TAG) ? decodeURIComponent(path.slice(TAG.length)) : undefined);
+/** Pseudo-paths have no folder on disk to create in, watch or remember. */
+export const isVirtual = (path?: string) => !!path?.startsWith("ponder://");
+export type SectionId = "pinned" | "places" | "tags" | "recent" | "volumes";
 
 interface State {
   home: string;
@@ -212,7 +218,7 @@ const SESSION_KEYS = [
 ] as const satisfies readonly (keyof State)[];
 const PERSISTED = [...SETTINGS_KEYS, ...SESSION_KEYS];
 type Persisted = Pick<State, (typeof PERSISTED)[number]>;
-const SECTION_IDS: SectionId[] = ["pinned", "places", "recent", "volumes"];
+const SECTION_IDS: SectionId[] = ["pinned", "places", "tags", "recent", "volumes"];
 const oneOf = <T,>(v: unknown, options: readonly T[], fallback: T) => (options.includes(v as T) ? (v as T) : fallback);
 const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const isTab = (t: unknown): t is Tab =>
@@ -336,7 +342,7 @@ export const useStore = create<State & Actions>()(
         thumbnails: true,
         searchContents: true,
         hiddenSections: [],
-        collapsedSections: [],
+        collapsedSections: ["tags"],
         hiddenPlaces: [],
         placeOrder: [],
 
@@ -352,7 +358,7 @@ export const useStore = create<State & Actions>()(
           if (!tab || tab.path === path) return;
           patchActive({ path, back: [...tab.back, tab.path], forward: [] });
           resetSelection(select);
-          if (!isSettings(path)) get().visit(path);
+          if (!isVirtual(path)) get().visit(path);
         },
         back() {
           get().go(-1);
@@ -460,7 +466,12 @@ export const useStore = create<State & Actions>()(
     {
       name: "ponder",
       storage: storage as never,
-      version: 3,
+      version: 4,
+      // v4 added the Tags section, collapsed until opened.
+      migrate: (persisted, version) => {
+        const s = persisted as { collapsedSections?: string[] };
+        return version < 4 ? { ...s, collapsedSections: [...(s.collapsedSections ?? []), "tags"] } : s;
+      },
       merge: (persisted, current) => ({ ...current, ...sanitize(persisted, current) }),
       // Settings live in ~/.ponder; app storage keeps the session. Tab history stays out.
       partialize: (s) => ({ ...Object.fromEntries(SESSION_KEYS.map((k) => [k, s[k]])), tabs: persistedTabs(s.tabs) }) as Persisted,

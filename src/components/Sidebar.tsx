@@ -3,15 +3,16 @@ import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } 
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import clsx from "clsx";
 import { AppWindow, Eject, ChevronRight, Code2, Download, FileText, Folder, HardDrive, House, Monitor, Pin, Settings2, Trash2, type LucideIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { popupMenu, type Item as MenuEntry } from "../lib/menu";
-import { api, type Place } from "../lib/api";
+import { api, type Place, type Tag } from "../lib/api";
+import { tagCss, tagLabels } from "../lib/tags";
 import { PIN_ZONE } from "../lib/dropTarget";
 import { basename } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
 import { rankRecents } from "../lib/visits";
-import { isSettings, resizedWidth, sidebarCss, SIDEBAR_WIDTH, useActiveTab, useStore, type SectionId } from "../lib/store";
+import { isSettings, resizedWidth, tagPath, sidebarCss, SIDEBAR_WIDTH, useActiveTab, useStore, type SectionId } from "../lib/store";
 import { attempt, toast } from "../lib/toast";
 import { Splitter, useSortSensors } from "./ui";
 
@@ -27,14 +28,34 @@ const ICONS: Record<string, LucideIcon> = {
 };
 
 /** Recent goes last so its changes never push other sections around. */
-export const SECTIONS: Record<SectionId, string> = { pinned: "Pinned", places: "Places", volumes: "Volumes", recent: "Recent" };
+export const SECTIONS: Record<SectionId, string> = { pinned: "Pinned", places: "Places", volumes: "Volumes", recent: "Recent", tags: "Tags" };
 const RECENT_SLOTS = 5;
 
 interface Item {
   path: string;
   name: string;
-  icon: LucideIcon;
+  icon: LucideIcon | ((props: { size?: number; className?: string }) => React.ReactNode);
   ejectable?: boolean;
+}
+
+/** A Finder tag's color dot, sized like the glyphs beside it; colorless tags get a ring. */
+const tagIcon = (color: number) =>
+  function TagIcon({ size = 15, className }: { size?: number; className?: string }) {
+    return (
+      <span className={clsx("grid shrink-0 place-items-center", className)} style={{ width: size, height: size }}>
+        <span
+          className={clsx("size-2.5 rounded-full", !color && "border-[1.5px] border-current")}
+          style={{ background: tagCss(color) ?? undefined }}
+        />
+      </span>
+    );
+  };
+
+/** Finder's standard tags, in Finder's order, loaded once. */
+function useTags(): Item[] {
+  const [tags, setTags] = useState<Tag[]>([]);
+  useEffect(() => void tagLabels().then(setTags), []);
+  return useMemo(() => tags.map((t) => ({ path: tagPath(t.name), name: t.name, icon: tagIcon(t.color) })), [tags]);
 }
 
 const toItem = (p: Place): Item => ({ path: p.path, name: p.name, icon: ICONS[p.icon] ?? Folder, ejectable: p.ejectable });
@@ -98,6 +119,7 @@ export function Sidebar({ dropTarget }: { dropTarget: string | null }) {
   const volumes = rawVolumes.filter((p) => !hidden.has(p.path));
   const exclude = new Set([...s.pinned, ...rawPlaces.map((p) => p.path), ...rawVolumes.map((p) => p.path)]);
   const recents = useStableRecents(exclude, hovered);
+  const tags = useTags();
   const pinning = dropTarget === PIN_ZONE;
 
   const items: Record<SectionId, Item[]> = {
@@ -105,6 +127,7 @@ export function Sidebar({ dropTarget }: { dropTarget: string | null }) {
     places: places.map(toItem),
     volumes: volumes.map(toItem),
     recent: recents.map((p) => folderItem(p, s.home)),
+    tags,
   };
   const reorder: Partial<Record<SectionId, (paths: string[]) => void>> = {
     pinned: (pinned) => s.set({ pinned }),
@@ -142,6 +165,7 @@ export function Sidebar({ dropTarget }: { dropTarget: string | null }) {
 
 async function itemMenu(section: SectionId, path: string) {
   const st = useStore.getState();
+  if (section === "tags") return popupMenu([{ text: "Open in New Tab", action: () => st.newTab(path) }]);
   const pinned = st.pinned.includes(path);
   const items: MenuEntry[] = [
     { text: "Open in New Tab", action: () => st.newTab(path) },

@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, GitBranch, LayoutGrid, List } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { gitTitle } from "../lib/git";
 import { glyphs } from "../lib/keys";
 import { useListing } from "../lib/listing";
@@ -9,7 +9,8 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { api, isDir } from "../lib/api";
 import { popupMenu, type Item } from "../lib/menu";
 import { attempt, toast } from "../lib/toast";
-import { useActiveTab, useStore } from "../lib/store";
+import { tagName, useActiveTab, useStore } from "../lib/store";
+import { tagCss, tagLabels } from "../lib/tags";
 import { SearchField } from "./Search";
 import { IconButton } from "./ui";
 
@@ -86,6 +87,9 @@ function PathBar({ path, home }: { path: string; home: string }) {
 
   if (editing) return <PathField path={path} home={home} />;
 
+  const tag = tagName(path);
+  if (tag !== undefined) return <TagCrumb name={tag} />;
+
   return (
     <nav onDoubleClick={() => useStore.getState().set({ pathEditing: true })} title={`Double-click to type a path  ${glyphs("mod+shift+g")}`} className="ml-1 flex min-w-0 shrink items-center overflow-hidden">
       {crumbs.map((p, i) => {
@@ -122,6 +126,18 @@ function PathBar({ path, home }: { path: string; home: string }) {
         );
       })}
     </nav>
+  );
+}
+
+/** A tag view's title: its Finder color and name. */
+function TagCrumb({ name }: { name: string }) {
+  const [color, setColor] = useState(0);
+  useEffect(() => void tagLabels().then((ts) => setColor(ts.find((t) => t.name === name)?.color ?? 0)), [name]);
+  return (
+    <span className="ml-1 flex min-w-0 items-center gap-2 px-1.5 text-body font-semibold">
+      <span className={clsx("size-2.5 shrink-0 rounded-full", !color && "border-[1.5px] border-muted")} style={{ background: tagCss(color) ?? undefined }} />
+      <span className="truncate">{name}</span>
+    </span>
   );
 }
 

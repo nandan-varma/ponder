@@ -60,6 +60,27 @@ pub fn set(paths: &[std::path::PathBuf], name: &str, on: bool) -> Result<()> {
     Ok(())
 }
 
+/// Every item carrying `name`, as Spotlight indexes them (what Finder's tag sidebar shows).
+pub fn tagged(name: &str) -> Result<Vec<std::path::PathBuf>> {
+    use std::os::unix::ffi::OsStrExt;
+    // A quoted Spotlight string: escape the quote, backslash and wildcard.
+    let quoted: String =
+        name.chars().flat_map(|c| if matches!(c, '"' | '\\' | '*') { vec!['\\', c] } else { vec![c] }).collect();
+    let out = std::process::Command::new("/usr/bin/mdfind")
+        .arg("-0")
+        .arg(format!("kMDItemUserTags == \"{quoted}\""))
+        .output()?;
+    if !out.status.success() {
+        return Err(Error::Msg(String::from_utf8_lossy(&out.stderr).trim().to_owned()));
+    }
+    Ok(out
+        .stdout
+        .split(|&b| b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| std::path::PathBuf::from(std::ffi::OsStr::from_bytes(p)))
+        .collect())
+}
+
 /// Finder's standard tags (localized names), in label-color order Gray … Orange.
 pub fn standard() -> Vec<Tag> {
     let labels = objc2_app_kit::NSWorkspace::sharedWorkspace().fileLabels();

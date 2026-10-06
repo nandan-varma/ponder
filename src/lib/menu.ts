@@ -13,9 +13,10 @@ import {
 } from "@tauri-apps/api/menu";
 import type { LucideIcon } from "lucide-react";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { api, iconUrl, type Tag } from "./api";
+import { api, iconUrl } from "./api";
 import { describe, log } from "./log";
-import { commandIcon, glyph, onSchemeChange } from "./menuIcons";
+import { commandIcon, glyph, onSchemeChange, tagGlyph } from "./menuIcons";
+import { tagLabels } from "./tags";
 import { command, commands, run, runFromMenu, toggleTag, type Command } from "./commands";
 import { blockedInSettings, isEditable, modalOpen } from "./keyboard";
 import { useListing } from "./listing";
@@ -100,19 +101,20 @@ export async function showContextMenu(onItem: boolean) {
   await popupMenu(items);
 }
 
-let labels: Promise<Tag[]> | undefined;
 
 /** Tags submenu: Finder's standard tags plus any others on the selection, checked when all selected items have them. */
 async function tagItems(): Promise<Item[]> {
-  labels ??= api.tagLabels().catch(() => []);
   const sel = new Set(useStore.getState().selection);
   const entries = useListing.getState().entries.filter((e) => sel.has(e.path));
-  const names = [...(await labels).map((t) => t.name), ...entries.flatMap((e) => e.tags?.map((t) => t.name) ?? [])];
-  const items: Item[] = [...new Set(names)].map((name) => ({
-    text: name,
-    checked: entries.length > 0 && entries.every((e) => e.tags?.some((t) => t.name === name)),
-    action: () => void toggleTag(name),
-  }));
+  // Standard tags first, then others on the selection; each with its color dot, checked when every item has it.
+  const tags = new Map([...(await tagLabels()), ...entries.flatMap((e) => e.tags ?? [])].map((t) => [t.name, t.color]));
+  const items: Item[] = await Promise.all(
+    [...tags].map(async ([name, color]) => {
+      const on = entries.length > 0 && entries.every((e) => e.tags?.some((t) => t.name === name));
+      const icon = await tagGlyph(color, on);
+      return icon ? { text: name, icon, action: () => void toggleTag(name) } : { text: name, checked: on, action: () => void toggleTag(name) };
+    }),
+  );
   return items.length ? [sep, { text: "Tags", items }] : [];
 }
 

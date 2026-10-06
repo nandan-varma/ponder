@@ -1,4 +1,5 @@
 import type { Tag } from "../lib/api";
+import { tagCss } from "../lib/tags";
 
 /** Finder-style overlapping color dots; colorless tags have none. */
 export function TagDots({ tags }: { tags?: Tag[] }) {
@@ -9,7 +10,7 @@ export function TagDots({ tags }: { tags?: Tag[] }) {
       {colored.slice(0, 3).map((t, i) => (
         <span
           key={t.name}
-          style={{ background: `var(--color-tag-${t.color})` }}
+          style={{ background: tagCss(t.color)! }}
           className={`size-2 rounded-full ring-1 ring-card ${i > 0 ? "-ml-0.5" : ""}`}
         />
       ))}

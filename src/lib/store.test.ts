@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { childToward, coalescedStorage, FONT_SIZE, PREVIEW_WIDTH, rowHeight, resizedWidth, sanitize, SIDEBAR_WIDTH, useStore } from "./store";
+import { childToward, coalescedStorage, FONT_SIZE, isVirtual, tagName, tagPath, PREVIEW_WIDTH, rowHeight, resizedWidth, sanitize, SIDEBAR_WIDTH, useStore } from "./store";
 
 afterEach(() => vi.useRealTimers());
 
@@ -178,4 +178,12 @@ test("childToward finds the child on the way to a descendant", () => {
   expect(childToward("/", "/a/b")).toBe("/a");
   expect(childToward("/a", "/a")).toBeUndefined();
   expect(childToward("/a", "/ab/c")).toBeUndefined();
+});
+
+test("tag pseudo-paths round-trip any name and are virtual", () => {
+  const p = tagPath("Work / 100%");
+  expect(tagName(p)).toBe("Work / 100%");
+  expect(isVirtual(p)).toBe(true);
+  expect(tagName("/Users/me")).toBeUndefined();
+  expect(isVirtual("/Users/me")).toBe(false);
 });

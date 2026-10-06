@@ -141,6 +141,8 @@ export const api = {
   /** Finder's standard tags, localized, Gray … Orange. */
   tagLabels: () => invoke<Tag[]>("tag_labels"),
   setTag: (paths: string[], name: string, on: boolean) => invoke<void>("set_tag", { paths, name, on }),
+  /** Everything Spotlight finds with the tag. */
+  taggedFiles: (name: string) => invoke<Entry[]>("tagged_files", { name }),
   /** Empties the Trash through Finder. */
   emptyTrash: () => invoke<void>("empty_trash"),
   /** Finder's Get Info window for each item. */

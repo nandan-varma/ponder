@@ -1,4 +1,5 @@
 import { dirname } from "./path";
+import { isVirtual, tagName } from "./store";
 
 /** Sidebar free space pins folders instead of transferring files. */
 export const PIN_ZONE = "ponder:pin";
@@ -19,5 +20,6 @@ export function targetAt(x: number, y: number): DropTarget | null {
 export const transferable = (paths: string[], target: string) =>
   paths.filter((path) => path !== target && !target.startsWith(path + "/") && dirname(path) !== target);
 
+/** Tags take any items (they get tagged); other pseudo-paths such as Settings take none. */
 export const accepts = (paths: string[], target: string) =>
-  target === PIN_ZONE ? paths.length > 0 : transferable(paths, target).length > 0;
+  target === PIN_ZONE || tagName(target) !== undefined ? paths.length > 0 : !isVirtual(target) && transferable(paths, target).length > 0;

@@ -8,7 +8,7 @@ import { repoRelative } from "./git";
 import { reload, useListing } from "./listing";
 import type { SortKey } from "./format";
 import { basename, dirname } from "./path";
-import { useStore } from "./store";
+import { isVirtual, useStore } from "./store";
 import { attempt, toast } from "./toast";
 import { transfer } from "./transfer";
 import { canRedo, canUndo, record, step } from "./undo";
@@ -30,6 +30,8 @@ const ARCHIVE = /\.(zip|jar|tar|tgz|tbz2|txz|gz|bz2|xz|7z|rar)$/i;
 
 const st = () => useStore.getState();
 const cwd = () => useListing.getState().path;
+/** A real folder is listed (not a tag), so items can be created or pasted into it. */
+const inFolder = () => !isVirtual(cwd());
 const selected = () => st().selection;
 const hasSelection = () => selected().length > 0;
 const selectedEntries = () => {
@@ -251,8 +253,8 @@ export const commands: Command[] = [
     enabled: hasSelection,
     run: () => quickLook("toggle"),
   },
-  { id: "file.newFolder", title: "New Folder", group: "File", shortcut: "mod+shift+n", run: () => create("dir") },
-  { id: "file.newFile", title: "New File", group: "File", shortcut: "alt+mod+n", run: () => create("file") },
+  { id: "file.newFolder", title: "New Folder", group: "File", shortcut: "mod+shift+n", enabled: inFolder, run: () => create("dir") },
+  { id: "file.newFile", title: "New File", group: "File", shortcut: "alt+mod+n", enabled: inFolder, run: () => create("file") },
   {
     id: "file.rename",
     title: "Rename",
@@ -373,8 +375,8 @@ export const commands: Command[] = [
       st().set({ cut: selected() });
     },
   },
-  { id: "edit.paste", title: "Paste", group: "Edit", shortcut: "mod+v", run: () => paste(false) },
-  { id: "edit.moveHere", title: "Move Item Here", group: "Edit", shortcut: "alt+mod+v", run: () => paste(true) },
+  { id: "edit.paste", title: "Paste", group: "Edit", shortcut: "mod+v", enabled: inFolder, run: () => paste(false) },
+  { id: "edit.moveHere", title: "Move Item Here", group: "Edit", shortcut: "alt+mod+v", enabled: inFolder, run: () => paste(true) },
   {
     id: "edit.copyPath",
     title: "Copy Path",

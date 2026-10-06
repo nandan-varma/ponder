@@ -4,8 +4,8 @@ import { create } from "zustand";
 import { api, isDir } from "./api";
 import { reload, useListing } from "./listing";
 import { accepts, PIN_ZONE, targetAt, transferable, type DropTarget } from "./dropTarget";
-import { useStore } from "./store";
-import { toast } from "./toast";
+import { tagName, useStore } from "./store";
+import { attempt, toast } from "./toast";
 import { transfer } from "./transfer";
 
 /**
@@ -119,6 +119,13 @@ export function startInternalDrag(paths: string[], e: MouseEvent) {
 
 async function drop(paths: string[], target: string, copy: boolean) {
   if (target === PIN_ZONE) return pinFolders(paths);
+  // Dropping on a tag tags the items, as in Finder's sidebar.
+  const tag = tagName(target);
+  if (tag !== undefined) {
+    if ((await attempt(() => api.setTag(paths, tag, true))) === undefined) return;
+    toast(`Tagged ${paths.length} item${paths.length === 1 ? "" : "s"} “${tag}”`);
+    return void reload();
+  }
   const sources = transferable(paths, target);
   if (!sources.length) return;
   const done = await transfer(sources, target, !copy);

@@ -202,6 +202,12 @@ fn tag_labels() -> Vec<tags::Tag> {
     tags::standard()
 }
 
+/// Items tagged `name`; ones that vanished since Spotlight indexed them are skipped.
+#[tauri::command]
+async fn tagged_files(name: String) -> Result<Vec<fs::Entry>> {
+    blocking(move || Ok(tags::tagged(&name)?.iter().filter_map(|p| fs::entry(p).ok()).collect())).await
+}
+
 #[tauri::command]
 async fn set_tag(paths: Vec<String>, name: String, on: bool) -> Result<()> {
     blocking(move || tags::set(&self::paths(paths), &name, on)).await
@@ -519,6 +525,7 @@ pub fn run() {
             extract,
             git_info,
             tag_labels,
+            tagged_files,
             set_tag,
             empty_trash,
             get_info,

@@ -5,7 +5,7 @@ import { api, type Entry, type GitInfo } from "./api";
 import { matchesFilters, parseQuery } from "./query";
 import { sortEntries } from "./format";
 import { dirname } from "./path";
-import { isSettings, useActiveTab, useStore } from "./store";
+import { isSettings, isVirtual, tagName, useActiveTab, useStore } from "./store";
 import { ignore } from "./log";
 
 interface Listing {
@@ -83,9 +83,10 @@ const gitInfo = coalesced((path) => api.gitInfo(path).catch(() => null));
 
 async function load(path: string) {
   // Git status can take a while in big repositories; the listing doesn't wait for it.
-  const git = gitInfo(path);
+  const tag = tagName(path);
+  const git = tag === undefined ? gitInfo(path) : Promise.resolve(null);
   try {
-    const listed = await api.listDir(path);
+    const listed = tag === undefined ? await api.listDir(path) : await api.taggedFiles(tag);
     const prev = useListing.getState();
     if (prev.path !== path) return;
     const all = reuseEntries(prev.all, listed);
@@ -125,7 +126,7 @@ export function useDirectorySync() {
     // Per-child git badges belong to the old folder; the branch chip can stay until the new status lands.
     useListing.setState(({ git }) => ({ path, loading: true, error: null, git: git && { ...git, status: {} } }));
     void reload(path);
-    void api.watch(path).catch(ignore("watch"));
+    if (!isVirtual(path)) void api.watch(path).catch(ignore("watch"));
     const unlisten = listen("fs-change", () => void reload(path));
     return () => {
       void unlisten.then((f) => f());
