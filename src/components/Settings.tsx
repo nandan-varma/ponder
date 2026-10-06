@@ -344,7 +344,7 @@ function Sample({ fontSize, density }: { fontSize: number; density: Density }) {
   const row = rowHeight(density, fontSize);
   return (
     <div aria-hidden className="sticky top-0 z-10 -mx-2 px-2 pt-5 pb-1 backdrop-blur-xl">
-      <div className="flex h-44 overflow-hidden rounded-xl border border-stroke bg-chrome shadow-card">
+      <div className="flex overflow-hidden rounded-xl border border-stroke shadow-[inset_0_1px_0_var(--glass-edge)]">
         <div className="flex w-36 shrink-0 flex-col gap-0.5 p-2" style={{ fontSize: px(13) }}>
           {SAMPLE_PLACES.map(([name, Icon], i) => (
             <div key={name} className={clsx("flex items-center gap-2 rounded-lg border px-2", i === 0 ? "glass-sidebar-active" : "border-transparent text-muted")} style={{ height: row + 4 }}>
@@ -352,7 +352,7 @@ function Sample({ fontSize, density }: { fontSize: number; density: Density }) {
             </div>
           ))}
         </div>
-        <div className="my-1.5 mr-1.5 min-w-0 flex-1 overflow-hidden rounded-lg border border-stroke bg-card">
+        <div className="my-1.5 mr-1.5 min-w-0 flex-1 overflow-hidden rounded-lg border border-stroke bg-card pb-1">
           <div className="flex items-center justify-between glass-divider-bottom px-3 py-1.5 text-muted" style={{ fontSize: px(11) }}>
             <span>Name</span>
             <span>Size</span>
