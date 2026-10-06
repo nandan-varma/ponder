@@ -60,6 +60,12 @@ fn add_path(writer: &mut zip::ZipWriter<BufWriter<File>>, path: &Path, relative:
         writer.add_directory(format!("{name}/"), options).map_err(zip_error)?;
         for child in fs::read_dir(path)? {
             let child = child?;
+            // Links and special files inside a folder are skipped (extraction refuses links
+            // anyway); only a directly selected one is an error.
+            let kind = child.file_type()?;
+            if !(kind.is_dir() || kind.is_file()) {
+                continue;
+            }
             add_path(writer, &child.path(), &relative.join(child.file_name()))?;
         }
     } else if meta.is_file() {
@@ -127,6 +133,20 @@ mod tests {
         let extracted = extract(&archive).unwrap();
         assert_eq!(extracted.file_name().unwrap(), "notes 2");
         assert_eq!(fs::read_to_string(extracted.join("notes/a.txt")).unwrap(), "hello");
+    }
+
+    #[test]
+    fn skips_links_inside_folders() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("src");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("a"), "a").unwrap();
+        std::os::unix::fs::symlink(src.join("a"), src.join("link")).unwrap();
+        let zip = compress(std::slice::from_ref(&src), d.path()).unwrap();
+        fs::remove_dir_all(&src).unwrap();
+        let out = extract(&zip).unwrap();
+        assert_eq!(fs::read_to_string(out.join("src/a")).unwrap(), "a");
+        assert!(fs::symlink_metadata(out.join("src/link")).is_err());
     }
 
     #[test]
