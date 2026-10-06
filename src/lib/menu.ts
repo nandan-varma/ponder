@@ -1,9 +1,11 @@
 import {
+  CheckMenuItem,
   IconMenuItem,
   Menu,
   MenuItem,
   PredefinedMenuItem,
   Submenu,
+  type CheckMenuItemOptions,
   type IconMenuItemOptions,
   type MenuItemOptions,
   type PredefinedMenuItemOptions,
@@ -27,7 +29,7 @@ export const accelerator = (s?: string) => s?.split("+").map((p) => ACCEL[p] ?? 
 export const menuAccelerator = (c: Pick<Command, "shortcut" | "alt">) =>
   accelerator([c.shortcut, ...(c.alt ?? [])].find((k) => k && /(^|\+)(mod|ctrl)\+./.test(k)));
 
-export type Item = MenuItemOptions | PredefinedMenuItemOptions | SubmenuOptions | IconMenuItemOptions;
+export type Item = MenuItemOptions | CheckMenuItemOptions | PredefinedMenuItemOptions | SubmenuOptions | IconMenuItemOptions;
 const sep: Item = { item: "Separator" };
 
 /**
@@ -100,7 +102,7 @@ const popupResources: Resource[] = [];
  * Menu.new get wrappers Tauri drops immediately, which unregisters their
  * click handlers — so inline context-menu items silently never fire.
  */
-async function materialize(items: Item[]): Promise<(MenuItem | Submenu | IconMenuItem | PredefinedMenuItem)[]> {
+async function materialize(items: Item[]): Promise<(MenuItem | CheckMenuItem | Submenu | IconMenuItem | PredefinedMenuItem)[]> {
   return Promise.all(
     items.map(async (o) => {
       const r =
@@ -110,7 +112,9 @@ async function materialize(items: Item[]): Promise<(MenuItem | Submenu | IconMen
             ? await Submenu.new({ ...o, items: await materialize(o.items as Item[]) })
             : "icon" in o && o.icon
               ? await IconMenuItem.new(o as IconMenuItemOptions)
-              : await MenuItem.new(o as MenuItemOptions);
+              : "checked" in o
+                ? await CheckMenuItem.new(o as CheckMenuItemOptions)
+                : await MenuItem.new(o as MenuItemOptions);
       popupResources.push(r);
       return r;
     }),

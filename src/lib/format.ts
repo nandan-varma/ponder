@@ -65,7 +65,7 @@ export function kindLabel(e: Entry) {
   return KINDS[ext] ?? (ext ? `${ext.toUpperCase()} File` : "Document");
 }
 
-export type SortKey = "name" | "modified" | "size" | "kind";
+export type SortKey = "name" | "modified" | "created" | "size" | "kind" | "ext";
 export interface Sort {
   key: SortKey;
   asc: boolean;
@@ -80,8 +80,10 @@ export function sortEntries(entries: Entry[], { key, asc }: Sort, foldersFirst =
   const cmp: Record<SortKey, (a: Entry, b: Entry) => number> = {
     name: byName,
     modified: (a, b) => a.modified - b.modified,
+    created: (a, b) => a.created - b.created,
     size: (a, b) => a.size - b.size,
     kind: (a, b) => collator.compare(kindLabel(a), kindLabel(b)),
+    ext: (a, b) => collator.compare(extname(a.name), extname(b.name)),
   };
   return [...entries].sort((a, b) => {
     const folders = foldersFirst ? Number(isDir(b)) - Number(isDir(a)) : 0;

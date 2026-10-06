@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { DEFAULT_COLUMNS, type ColumnId } from "./columns";
 import type { Sort } from "./format";
 import { recordVisit, type Visit } from "./recents";
 
@@ -31,6 +32,10 @@ interface State {
   previewOpen: boolean;
   terminalOpen: boolean;
   sidebarWidth: number;
+  /** Visible list-view columns after Name, in display order. */
+  columns: ColumnId[];
+  /** User-set list-view column widths in px. */
+  columnWidths: Partial<Record<ColumnId, number>>;
   /** Search query: narrows the current folder's listing in place; cleared on navigation. */
   filter: string;
   pinned: string[];
@@ -99,6 +104,8 @@ export const useStore = create<State & Actions>()(
         previewOpen: true,
         terminalOpen: false,
         sidebarWidth: 220,
+        columns: DEFAULT_COLUMNS,
+        columnWidths: {},
         filter: "",
         pinned: [],
         visits: {},
@@ -198,6 +205,8 @@ export const useStore = create<State & Actions>()(
         sidebarWidth,
         pinned,
         visits,
+        columns: s.columns,
+        columnWidths: s.columnWidths,
         appearance: s.appearance,
         blur: s.blur,
         tint: s.tint,

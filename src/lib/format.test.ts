@@ -48,3 +48,15 @@ it("formats compact ages", () => {
   expect(formatAge(new Date(2026, 9, 4, 9).getTime(), now)).toBe("yesterday");
   expect(formatAge(new Date(2026, 9, 1).getTime(), now)).toBe("4 days ago");
 });
+
+describe("sortEntries extra keys", () => {
+  it("sorts by created", () => {
+    const a = { ...e("a"), created: 5 };
+    const b = { ...e("b"), created: 1 };
+    expect(sortEntries([a, b], { key: "created", asc: true }).map((x) => x.name)).toEqual(["b", "a"]);
+  });
+  it("sorts by extension, then name", () => {
+    const out = sortEntries([e("z.ts"), e("a.rs"), e("b.ts"), e("Makefile")], { key: "ext", asc: true });
+    expect(out.map((x) => x.name)).toEqual(["Makefile", "a.rs", "b.ts", "z.ts"]);
+  });
+});
