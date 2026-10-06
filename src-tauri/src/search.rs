@@ -142,6 +142,16 @@ impl Search {
     fn is_current(&self, g: u64) -> bool {
         self.generation.load(Ordering::SeqCst) == g
     }
+    /// Stops running searches, and an unfinished walk nobody is waiting for any more.
+    pub fn cancel(&self) {
+        self.next();
+        let mut guard = self.index.lock().unwrap_or_else(PoisonError::into_inner);
+        if guard.as_ref().is_some_and(|w| w.progress().done.is_none())
+            && let Some(w) = guard.take()
+        {
+            w.quit.store(true, Ordering::Relaxed);
+        }
+    }
     /// The walk of `root` in progress or cached, else a new one replacing (and stopping) the last.
     fn walk(&self, root: &Path, hidden: bool) -> Arc<Walk> {
         let mut guard = self.index.lock().unwrap_or_else(PoisonError::into_inner);
@@ -570,6 +580,22 @@ mod tests {
         let other = s.walk(b.path(), false);
         assert!(!Arc::ptr_eq(&first, &other));
         assert!(first.quit.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn cancel_stops_an_unfinished_walk() {
+        let s = Search::default();
+        let w = Arc::new(Walk {
+            root: PathBuf::new(),
+            hidden: false,
+            progress: Mutex::default(),
+            grew: Condvar::new(),
+            quit: AtomicBool::new(false),
+        });
+        *s.index.lock().unwrap() = Some(w.clone());
+        s.cancel();
+        assert!(w.quit.load(Ordering::Relaxed));
+        assert!(s.index.lock().unwrap().is_none());
     }
 
     #[test]

@@ -138,12 +138,10 @@ export function useDirectorySync() {
     // Per-child git badges belong to the old folder; the branch chip can stay until the new status lands.
     useListing.setState(({ git }) => ({ path, loading: true, error: null, git: git && { ...git, status: {} } }));
     void reload(path);
-    const id = "main";
-    void api.watch(id, path).catch(() => {});
-    const unlisten = listen<string>("fs-change", (e) => e.payload === id && void reload(path));
+    void api.watch(path).catch(() => {});
+    const unlisten = listen("fs-change", () => void reload(path));
     return () => {
       void unlisten.then((f) => f());
-      void api.unwatch(id).catch(() => {});
     };
   }, [path]);
 

@@ -48,9 +48,10 @@ fn strings(v: Vec<PathBuf>) -> Vec<String> {
     v.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
 }
 
+/// Off the main thread: stat()ing a stalled network volume would freeze the UI.
 #[tauri::command]
-fn places() -> (Vec<fs::Place>, Vec<fs::Place>) {
-    (fs::places(), fs::volumes())
+async fn places() -> Result<(Vec<fs::Place>, Vec<fs::Place>)> {
+    blocking(|| Ok((fs::places(), fs::volumes()))).await
 }
 
 /// Unmounts and ejects a volume, as Finder's eject button does.
@@ -264,14 +265,15 @@ async fn search(
     .await
 }
 
+/// The query was cleared: stop searching rather than finish an unwanted walk.
 #[tauri::command]
-fn watch(app: AppHandle, watchers: State<watch::Watchers>, id: String, path: String) -> Result<()> {
-    watchers.watch(app, id, Path::new(&path))
+fn cancel_search(search: State<search::Search>) {
+    search.cancel();
 }
 
 #[tauri::command]
-fn unwatch(watchers: State<watch::Watchers>, id: String) {
-    watchers.unwatch(&id);
+fn watch(app: AppHandle, watcher: State<watch::Watcher>, path: String) -> Result<()> {
+    watcher.watch(app, Path::new(&path))
 }
 
 #[cfg(target_os = "macos")]
@@ -460,7 +462,7 @@ pub fn run() {
                 )
                 .build(),
         )
-        .manage(watch::Watchers::default())
+        .manage(watch::Watcher::default())
         .manage(search::Search::default());
 
     #[cfg(target_os = "macos")]
@@ -520,8 +522,8 @@ pub fn run() {
             git_discard,
             git_remote_url,
             search,
+            cancel_search,
             watch,
-            unwatch,
             #[cfg(target_os = "macos")]
             quick_look,
             #[cfg(target_os = "macos")]
