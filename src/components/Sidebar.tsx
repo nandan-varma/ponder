@@ -1,11 +1,11 @@
 import { closestCenter, DndContext, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { Menu, type MenuItemOptions, type PredefinedMenuItemOptions } from "@tauri-apps/api/menu";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import clsx from "clsx";
 import { AppWindow, ChevronRight, Code2, Download, FileText, Folder, HardDrive, House, Monitor, Pin, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { popupMenu, type Item as MenuEntry } from "../lib/menu";
 import { api, type Place } from "../lib/api";
 import { PIN_ZONE } from "../lib/dnd";
 import { basename } from "../lib/path";
@@ -122,12 +122,11 @@ export function Sidebar({ dropTarget }: { dropTarget: string | null }) {
   );
 }
 
-type MenuItem = MenuItemOptions | PredefinedMenuItemOptions;
 
 async function itemMenu(section: SectionId, path: string) {
   const st = useStore.getState();
   const pinned = st.pinned.includes(path);
-  const items: MenuItem[] = [
+  const items: MenuEntry[] = [
     { text: "Open in New Tab", action: () => st.newTab(path) },
     { text: "Reveal in Finder", action: () => void attempt(() => revealItemInDir(path)) },
     { item: "Separator" },
@@ -145,16 +144,16 @@ async function itemMenu(section: SectionId, path: string) {
       },
     });
   }
-  await (await Menu.new({ items })).popup();
+  await popupMenu(items);
 }
 
 async function sectionMenu(id: SectionId) {
   const st = useStore.getState();
-  const items: MenuItem[] = [{ text: `Hide ${SECTIONS[id]}`, action: () => st.set({ hiddenSections: [...st.hiddenSections, id] }) }];
+  const items: MenuEntry[] = [{ text: `Hide ${SECTIONS[id]}`, action: () => st.set({ hiddenSections: [...st.hiddenSections, id] }) }];
   if (st.hiddenPlaces.length && (id === "places" || id === "volumes")) {
     items.push({ text: "Show Hidden Places", action: () => st.set({ hiddenPlaces: [] }) });
   }
-  await (await Menu.new({ items })).popup();
+  await popupMenu(items);
 }
 
 function Section({

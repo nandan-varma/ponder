@@ -27,7 +27,7 @@ export const accelerator = (s?: string) => s?.split("+").map((p) => ACCEL[p] ?? 
 export const menuAccelerator = (c: Pick<Command, "shortcut" | "alt">) =>
   accelerator([c.shortcut, ...(c.alt ?? [])].find((k) => k && /(^|\+)(mod|ctrl)\+./.test(k)));
 
-type Item = MenuItemOptions | PredefinedMenuItemOptions | SubmenuOptions | IconMenuItemOptions;
+export type Item = MenuItemOptions | PredefinedMenuItemOptions | SubmenuOptions | IconMenuItemOptions;
 const sep: Item = { item: "Separator" };
 
 /**
@@ -78,6 +78,11 @@ export async function showContextMenu(onItem: boolean) {
         sep,
         item("view.hidden"),
       ];
+  await popupMenu(items);
+}
+
+/** Shows a native context menu. Use this for every popup — see `materialize`. */
+export async function popupMenu(items: Item[]) {
   // Release the previous popup now rather than right after popup(): its click
   // is dispatched asynchronously and needs the items alive until then.
   const previous = popupResources.splice(0);
