@@ -106,8 +106,8 @@ define_class!(
 
         /// Where the panel zooms from and back to, like Finder; a zero rect fades instead.
         #[unsafe(method(previewPanel:sourceFrameOnScreenForPreviewItem:))]
-        fn source_frame(&self, _panel: Option<&QLPreviewPanel>, item: &ProtocolObject<dyn QLPreviewItem>) -> NSRect {
-            self.index_of(item)
+        fn source_frame(&self, panel: Option<&QLPreviewPanel>, item: &ProtocolObject<dyn QLPreviewItem>) -> NSRect {
+            self.index_of(panel, item)
                 .and_then(|i| self.ivars().frames.borrow().get(i).copied().flatten())
                 .unwrap_or(NSRect::ZERO)
         }
@@ -116,11 +116,11 @@ define_class!(
         #[unsafe(method_id(previewPanel:transitionImageForPreviewItem:contentRect:))]
         fn transition_image(
             &self,
-            _panel: Option<&QLPreviewPanel>,
+            panel: Option<&QLPreviewPanel>,
             item: &ProtocolObject<dyn QLPreviewItem>,
             _content: *mut NSRect,
         ) -> Option<Retained<NSImage>> {
-            self.icon_of(item)
+            self.icon_of(panel, item)
         }
     }
 
@@ -148,15 +148,23 @@ impl PreviewSource {
         unsafe { msg_send![super(this), init] }
     }
 
-    fn icon_of(&self, item: &ProtocolObject<dyn QLPreviewItem>) -> Option<Retained<NSImage>> {
-        let path = self.ivars().urls.borrow().get(self.index_of(item)?)?.path()?;
+    fn icon_of(
+        &self,
+        panel: Option<&QLPreviewPanel>,
+        item: &ProtocolObject<dyn QLPreviewItem>,
+    ) -> Option<Retained<NSImage>> {
+        let path = self.ivars().urls.borrow().get(self.index_of(panel, item)?)?.path()?;
         Some(NSWorkspace::sharedWorkspace().iconForFile(&path))
     }
 
-    /// The panel hands back the items we gave it, so identity finds the index.
-    fn index_of(&self, item: &ProtocolObject<dyn QLPreviewItem>) -> Option<usize> {
-        let item = (item as *const ProtocolObject<dyn QLPreviewItem>).cast::<NSURL>();
-        self.ivars().urls.borrow().iter().position(|u| std::ptr::eq(&**u, item))
+    /// Matched by URL, not identity: the panel may hand back an item from before the
+    /// selection last changed. Falls back to the panel's current index.
+    fn index_of(&self, panel: Option<&QLPreviewPanel>, item: &ProtocolObject<dyn QLPreviewItem>) -> Option<usize> {
+        let urls = self.ivars().urls.borrow();
+        let path = unsafe { item.previewItemURL() }.and_then(|u| u.path());
+        path.and_then(|p| urls.iter().position(|u| u.path().is_some_and(|q| q.isEqualToString(&p))))
+            .or_else(|| panel.and_then(|p| usize::try_from(unsafe { p.currentPreviewItemIndex() }).ok()))
+            .filter(|&i| i < urls.len())
     }
 }
 
