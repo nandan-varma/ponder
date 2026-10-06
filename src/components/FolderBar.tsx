@@ -4,7 +4,10 @@ import { useState } from "react";
 import { glyphs } from "../lib/keys";
 import { useListing } from "../lib/listing";
 import { ancestors, basename, tildify } from "../lib/path";
-import { popupMenu } from "../lib/menu";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { api, isDir } from "../lib/api";
+import { popupMenu, type Item } from "../lib/menu";
+import { attempt } from "../lib/toast";
 import { useActiveTab, useStore } from "../lib/store";
 import { SearchField } from "./Search";
 import { IconButton } from "./ui";
@@ -71,7 +74,7 @@ export function FolderBar() {
 }
 
 function PathBar({ path, home }: { path: string; home: string }) {
-  const navigate = useStore((s) => s.navigate);
+  const { navigate, newTab } = useStore.getState();
   const [editing, setEditing] = useState(false);
   // Inside home, the trail starts at `~`.
   const inHome = home !== "" && (path === home || path.startsWith(home + "/"));
@@ -104,10 +107,24 @@ function PathBar({ path, home }: { path: string; home: string }) {
         const last = i === crumbs.length - 1;
         return (
           <span key={p} className={clsx("flex min-w-0 items-center", !last && "shrink-[3]")}>
-            {i > 0 && <span className="mx-0.5 shrink-0 text-faint">/</span>}
+            {i > 0 && (
+              <button
+                title={`Folders in ${basename(crumbs[i - 1]!)}`}
+                onClick={(e) => void foldersMenu(crumbs[i - 1]!, e.currentTarget)}
+                className="mx-px shrink-0 rounded px-0.5 text-faint transition-colors hover:bg-hover hover:text-fg"
+              >
+                /
+              </button>
+            )}
             <button
               data-drop={p}
-              onClick={() => navigate(p)}
+              title={p}
+              onClick={(e) => (e.metaKey ? newTab(p) : navigate(p))}
+              onAuxClick={(e) => e.button === 1 && newTab(p)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                void crumbMenu(p);
+              }}
               className={clsx(
                 "truncate rounded-md px-1.5 py-0.5 transition-colors hover:bg-hover",
                 last ? "text-[13px] font-semibold text-fg" : "text-[13px] text-muted hover:text-fg",
@@ -134,4 +151,31 @@ function historyMenu(dir: -1 | 1) {
       action: () => go(dir * (i + 1)),
     })),
   );
+}
+
+/** Subfolders of `dir`, to jump sideways from the path bar. */
+async function foldersMenu(dir: string, anchor: HTMLElement) {
+  anchor.blur();
+  const entries = await attempt(() => api.listDir(dir));
+  if (!entries) return;
+  const { showHidden, navigate } = useStore.getState();
+  const dirs = entries
+    .filter((e) => isDir(e) && !e.name.endsWith(".app") && (showHidden || !e.hidden))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }))
+    .slice(0, 300);
+  const items: Item[] = dirs.length
+    ? dirs.map((e) => ({ text: e.name, action: () => navigate(e.path) }))
+    : [{ text: "No folders", enabled: false }];
+  await popupMenu(items);
+}
+
+async function crumbMenu(path: string) {
+  const { navigate, newTab, togglePin, pinned } = useStore.getState();
+  await popupMenu([
+    { text: "Open", action: () => navigate(path) },
+    { text: "Open in New Tab", action: () => newTab(path) },
+    { text: pinned.includes(path) ? "Unpin Folder" : "Pin Folder", action: () => togglePin(path) },
+    { item: "Separator" },
+    { text: "Copy Path", action: () => void writeText(path) },
+  ]);
 }
