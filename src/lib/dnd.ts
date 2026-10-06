@@ -6,6 +6,7 @@ import { reload, useListing } from "./listing";
 import { dirname } from "./path";
 import { useStore } from "./store";
 import { attempt, toast } from "./toast";
+import { recordTransfer } from "./undo";
 
 /**
  * Two drag paths:
@@ -83,6 +84,7 @@ async function drop(paths: string[], target: string, copy: boolean) {
   if (!sources.length) return;
   const done = await attempt(() => (copy ? api.copy(sources, target) : api.move(sources, target)));
   if (!done) return;
+  recordTransfer(!copy, sources, done);
   const n = done.length;
   toast(`${copy ? "Copied" : "Moved"} ${n} item${n === 1 ? "" : "s"} to ${target.split("/").pop() || "/"}`);
   await reload();

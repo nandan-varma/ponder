@@ -1,0 +1,61 @@
+import { beforeEach, expect, test, vi } from "vitest";
+
+const relocate = vi.fn(async (_pairs: [string, string][]) => {});
+const trash = vi.fn(async (paths: string[]) => paths.map((p) => `/T${p}`));
+vi.mock("./api", () => ({ api: { relocate: (p: [string, string][]) => relocate(p), trash: (p: string[]) => trash(p) } }));
+vi.mock("./listing", () => ({ reload: async () => {}, useListing: { getState: () => ({ path: "/d" }) } }));
+vi.mock("./store", () => ({ useStore: { getState: () => ({ select: () => {} }) } }));
+vi.mock("./toast", () => ({ toast: () => {} }));
+
+const { record, recordTransfer, step, useJournal, canRedo, canUndo } = await import("./undo");
+
+beforeEach(() => {
+  relocate.mockClear();
+  trash.mockClear();
+  useJournal.setState({ done: [], undone: [] });
+});
+
+test("undoing a move moves items back in reverse order; redo replays it", async () => {
+  recordTransfer(true, ["/a/x", "/a/y"], ["/d/x", "/d/y"]);
+  await step(true);
+  expect(relocate).toHaveBeenLastCalledWith([["/d/y", "/a/y"], ["/d/x", "/a/x"]]);
+  expect(canUndo()).toBe(false);
+  await step(false);
+  expect(relocate).toHaveBeenLastCalledWith([["/a/x", "/d/x"], ["/a/y", "/d/y"]]);
+  expect(canRedo()).toBe(false);
+});
+
+test("undoing a create trashes it; redo puts it back from the Trash", async () => {
+  record("New Folder", { t: "create", paths: ["/d/n"] });
+  await step(true);
+  expect(trash).toHaveBeenCalledWith(["/d/n"]);
+  await step(false);
+  expect(relocate).toHaveBeenLastCalledWith([["/T/d/n", "/d/n"]]);
+});
+
+test("redoing a trash tracks the new Trash location", async () => {
+  record("Trash", { t: "trash", pairs: [["/d/f", "/T1"]] });
+  await step(true);
+  expect(relocate).toHaveBeenLastCalledWith([["/T1", "/d/f"]]);
+  await step(false);
+  await step(true);
+  expect(relocate).toHaveBeenLastCalledWith([["/T/d/f", "/d/f"]]);
+});
+
+test("moves into the same folder and empty ops aren't journaled; new ops clear redo", async () => {
+  recordTransfer(true, ["/d/x"], ["/d/x"]);
+  expect(canUndo()).toBe(false);
+  record("A", { t: "create", paths: ["/d/a"] });
+  await step(true);
+  expect(canRedo()).toBe(true);
+  record("B", { t: "create", paths: ["/d/b"] });
+  expect(canRedo()).toBe(false);
+});
+
+test("a failed undo drops the op", async () => {
+  record("A", { t: "move", pairs: [["/a", "/b"]] });
+  relocate.mockRejectedValueOnce(new Error("exists"));
+  await step(true);
+  expect(canUndo()).toBe(false);
+  expect(canRedo()).toBe(false);
+});

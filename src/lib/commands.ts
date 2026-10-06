@@ -7,6 +7,7 @@ import { reload, useListing } from "./listing";
 import { basename, dirname } from "./path";
 import { useStore } from "./store";
 import { attempt, toast } from "./toast";
+import { canRedo, canUndo, record, recordTransfer, step } from "./undo";
 
 export interface Command {
   id: string;
@@ -47,6 +48,7 @@ async function paste(move: boolean) {
   const dest = cwd();
   const created = await attempt(() => (shouldMove ? api.move(sources, dest) : api.copy(sources, dest)));
   if (!created) return;
+  recordTransfer(shouldMove, sources, created);
   if (shouldMove) st().set({ cut: null });
   await reload();
   // Navigated away meanwhile: don't select paths that aren't listed.
@@ -57,6 +59,7 @@ async function create(kind: "dir" | "file") {
   const dest = cwd();
   const path = await attempt(() => (kind === "dir" ? api.createDir(dest) : api.createFile(dest)));
   if (!path) return;
+  record(kind === "dir" ? "New Folder" : "New File", { t: "create", paths: [path] });
   await reload();
   if (cwd() !== dest) return;
   st().select([path]);
@@ -68,7 +71,12 @@ export async function trashSelection() {
   if (!paths.length) return;
   const entries = useListing.getState().entries;
   const last = entries.findIndex((e) => e.path === paths.at(-1));
-  if ((await attempt(() => api.trash(paths))) === undefined) return;
+  const trashed = await attempt(() => api.trash(paths));
+  if (!trashed) return;
+  record(paths.length === 1 ? `Trash of “${basename(paths[0]!)}”` : `Trash of ${paths.length} items`, {
+    t: "trash",
+    pairs: paths.map((p, i) => [p, trashed[i]!] as [string, string]).filter(([, t]) => t),
+  });
   toast(paths.length === 1 ? `Moved “${basename(paths[0]!)}” to Trash` : `Moved ${paths.length} items to Trash`);
   // Keep the cursor in place, like Finder.
   const rest = entries.filter((e) => !paths.includes(e.path));
@@ -163,6 +171,7 @@ export const commands: Command[] = [
       const dest = cwd();
       const created = await attempt(() => api.copy(selected(), dest));
       if (!created) return;
+      recordTransfer(false, selected(), created);
       await reload();
       if (cwd() === dest) st().select(created);
     },
@@ -190,6 +199,8 @@ export const commands: Command[] = [
   },
 
   // Edit
+  { id: "edit.undo", title: "Undo", group: "Edit", shortcut: "mod+z", enabled: canUndo, run: () => step(true) },
+  { id: "edit.redo", title: "Redo", group: "Edit", shortcut: "mod+shift+z", enabled: canRedo, run: () => step(false) },
   {
     id: "edit.copy",
     title: "Copy",

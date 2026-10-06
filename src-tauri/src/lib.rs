@@ -90,8 +90,13 @@ async fn rename(path: String, name: String) -> Result<String> {
 }
 
 #[tauri::command]
-async fn trash(paths: Vec<String>) -> Result<()> {
-    blocking(move || fs::trash_items(&self::paths(paths))).await
+async fn trash(paths: Vec<String>) -> Result<Vec<String>> {
+    blocking(move || fs::trash_items(&self::paths(paths)).map(strings)).await
+}
+
+#[tauri::command]
+async fn relocate(pairs: Vec<(String, String)>) -> Result<()> {
+    blocking(move || fs::relocate(&pairs.into_iter().map(|(a, b)| (a.into(), b.into())).collect::<Vec<_>>())).await
 }
 
 #[tauri::command]
@@ -310,6 +315,7 @@ pub fn run() {
             create_file,
             rename,
             trash,
+            relocate,
             copy,
             move_items,
             read_text,
