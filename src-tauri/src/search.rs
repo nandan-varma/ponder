@@ -79,7 +79,7 @@ impl Search {
         self.generation.load(Ordering::SeqCst) == g
     }
     fn cached(&self, root: &Path) -> Option<Arc<Vec<Item>>> {
-        let guard = self.index.lock().unwrap();
+        let guard = self.index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (r, at, items) = guard.as_ref()?;
         (r == root && at.elapsed() < INDEX_TTL).then(|| items.clone())
     }
@@ -177,7 +177,8 @@ pub fn run(root: &Path, query: &str, limit: usize, search: &Search, g: u64, mut 
                 }
             }
             let items = Arc::new(items);
-            *search.index.lock().unwrap() = Some((root.to_path_buf(), Instant::now(), items.clone()));
+            *search.index.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some((root.to_path_buf(), Instant::now(), items.clone()));
             items
         }
     };

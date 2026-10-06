@@ -9,7 +9,7 @@ mod watch;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tauri::http::{Response, StatusCode};
 use tauri::ipc::Channel;
@@ -197,6 +197,9 @@ async fn drag_icon(app: AppHandle, path: String) -> Result<String> {
 /// Icons for regular files depend only on their extension; folders and bundles
 /// can carry custom icons, so those are cached per path.
 #[cfg(target_os = "macos")]
+const ICON_CACHE_MAX: usize = 2_048;
+
+#[cfg(target_os = "macos")]
 fn icon_cache_key(path: &Path, size: u32) -> String {
     match path.extension() {
         Some(ext) if !path.is_dir() => format!("{size}:.{}", ext.to_string_lossy().to_lowercase()),
@@ -216,10 +219,16 @@ fn icon_response(
     let size =
         uri.query().and_then(|q| q.strip_prefix("s=")).and_then(|s| s.parse::<u32>().ok()).unwrap_or(32).clamp(16, 512);
     let key = icon_cache_key(Path::new(&path), size);
-    let cached = cache.lock().expect("icon cache").get(&key).cloned();
+    let lock = || cache.lock().unwrap_or_else(PoisonError::into_inner);
+    let cached = lock().get(&key).cloned();
     let png = cached.or_else(|| {
         let png = Arc::new(macos::icon_png(&path, size as f64)?);
-        cache.lock().expect("icon cache").insert(key, png.clone());
+        let mut cache = lock();
+        // Per-path keys (folders, bundles) grow without bound while browsing; start over at the cap.
+        if cache.len() >= ICON_CACHE_MAX {
+            cache.clear();
+        }
+        cache.insert(key, png.clone());
         Some(png)
     });
     match png {
@@ -247,7 +256,8 @@ pub fn run() {
         let cache: Arc<Mutex<HashMap<String, Arc<Vec<u8>>>>> = Arc::default();
         builder.register_asynchronous_uri_scheme_protocol("icon", move |_ctx, req, responder| {
             let cache = cache.clone();
-            std::thread::spawn(move || responder.respond(icon_response(&req, &cache)));
+            // The blocking pool reuses threads; a folder of icons would otherwise spawn one each.
+            tauri::async_runtime::spawn_blocking(move || responder.respond(icon_response(&req, &cache)));
         })
     };
 

@@ -23,7 +23,7 @@ impl Watchers {
         })?;
         debouncer.watch(path, RecursiveMode::NonRecursive)?;
         // Replacing drops (and stops) the previous watcher for this pane.
-        self.0.lock().expect("watchers lock").insert(id, debouncer);
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id, debouncer);
         Ok(())
     }
 }
