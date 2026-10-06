@@ -84,10 +84,17 @@ export const modalOpen = () => document.querySelector("dialog[open]") !== null;
 export const isEditable = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, .xterm") !== null);
 
+const textField = (t: EventTarget | null) =>
+  t instanceof HTMLElement && t.matches("input:not([type=checkbox]):not([type=range]), select, textarea");
+
 export function useKeyboard() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
+      // App shortcuts are off in Settings; esc closes it unless a text field or select wants it.
+      if (s.settingsOpen && e.key === "Escape" && !e.isComposing && !modalOpen() && !textField(e.target)) {
+        return s.set({ settingsOpen: false });
+      }
       if (e.isComposing || s.settingsOpen || s.renaming || isEditable(e.target) || modalOpen()) return;
 
       const cmd = commands.find((c) => [c.shortcut, ...(c.alt ?? [])].some((k) => k && matches(e, k)));

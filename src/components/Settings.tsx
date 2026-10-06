@@ -28,8 +28,7 @@ export function Settings() {
   ] as const;
 
   return (
-    // App shortcuts are off while Settings is open, so esc is handled here; fields keep it for themselves.
-    <div className="flex h-full min-h-0 flex-col" onKeyDown={(e) => e.key === "Escape" && !(e.target as HTMLElement).matches("input:not([type=checkbox]):not([type=range]), select") && close()}>
+    <div className="flex h-full min-h-0 flex-col">
       <header className="flex h-14 shrink-0 items-center glass-divider-bottom px-5">
         <Settings2 size={17} className="mr-2 text-muted" />
         <h2 className="flex-1 text-[15px] font-semibold">Settings</h2>
