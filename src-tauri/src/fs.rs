@@ -464,8 +464,18 @@ fn move_one(src: &Path, to: &Path) -> Result<()> {
             return Ok(());
         }
     }
-    // Cross-volume: an exclusive copy keeps a newly appeared target intact.
-    copy_recursive(src, to)?;
+    copy_then_remove(src, to)
+}
+
+/// Cross-volume move: an exclusive copy keeps a newly appeared target intact, and a
+/// failed copy is cleaned up so the source stays the only copy.
+fn copy_then_remove(src: &Path, to: &Path) -> Result<()> {
+    if let Err(err) = copy_recursive(src, to) {
+        if !matches!(&err, Error::Io(e) if e.kind() == std::io::ErrorKind::AlreadyExists) {
+            remove_partial(to)?;
+        }
+        return Err(err);
+    }
     if fs::symlink_metadata(src)?.is_dir() {
         fs::remove_dir_all(src)?
     } else {
@@ -604,6 +614,24 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(out.created.len(), 1);
+    }
+
+    #[test]
+    fn failed_cross_volume_move_leaves_no_partial_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("src");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("a"), "a").unwrap();
+        let locked = src.join("b");
+        fs::write(&locked, "b").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let to = d.path().join("to");
+        let result = copy_then_remove(&src, &to);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(result.is_err());
+        assert!(!to.exists());
+        assert!(src.join("a").exists());
     }
 
     #[test]
