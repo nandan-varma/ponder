@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { api } from "../lib/api";
-import { reload } from "../lib/listing";
+import { reload, useListing } from "../lib/listing";
+import { dirname } from "../lib/path";
 import { useStore } from "../lib/store";
 import { attempt } from "../lib/toast";
 
@@ -23,10 +24,9 @@ export function RenameInput({ path, name, className }: { path: string; name: str
     set({ renaming: null });
     if (value === null || value === name || !value.trim()) return;
     const next = await attempt(() => api.rename(path, value.trim()));
-    if (next) {
-      await reload();
-      select([next]);
-    }
+    if (!next) return;
+    await reload();
+    if (useListing.getState().path === dirname(next)) select([next]);
   };
 
   return (
