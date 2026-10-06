@@ -132,6 +132,24 @@ fn quick_look(app: AppHandle, paths: Vec<String>, index: usize, action: String) 
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
+fn share(app: AppHandle, paths: Vec<String>) -> Result<()> {
+    let window = app.get_webview_window("main").ok_or_else(|| Error::Msg("no main window".into()))?;
+    let ptr = window.ns_window().map_err(|e| Error::Msg(e.to_string()))? as usize;
+    on_main(&app, move |_| {
+        // SAFETY: the live NSWindow of the main webview, used on the main thread.
+        let ns_window = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+        macos::share(ns_window, &paths);
+    })
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn open_with_apps(path: String) -> Result<Vec<macos::App>> {
+    blocking(move || Ok(macos::open_with_apps(&path))).await
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
 fn pasteboard_write(paths: Vec<String>) -> bool {
     macos::write_files(&paths)
 }
@@ -216,6 +234,8 @@ pub fn run() {
     builder
         .setup(|app| {
             #[cfg(target_os = "macos")]
+            macos::init(app.handle());
+            #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main")
                 && let Ok(ptr) = window.ns_window()
             {
@@ -242,6 +262,10 @@ pub fn run() {
             unwatch,
             #[cfg(target_os = "macos")]
             quick_look,
+            #[cfg(target_os = "macos")]
+            share,
+            #[cfg(target_os = "macos")]
+            open_with_apps,
             #[cfg(target_os = "macos")]
             pasteboard_write,
             #[cfg(target_os = "macos")]

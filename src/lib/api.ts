@@ -40,6 +40,11 @@ export interface TextPreview {
   truncated: boolean;
 }
 
+export interface App {
+  name: string;
+  path: string;
+}
+
 export const isDir = (e: Pick<Entry, "targetKind">) => e.targetKind === "dir";
 
 export const api = {
@@ -61,6 +66,10 @@ export const api = {
   /** Resolves to whether the panel is visible afterwards. */
   quickLook: (paths: string[], index: number, action: "toggle" | "update" | "close") =>
     invoke<boolean>("quick_look", { paths, index, action }),
+  /** Shows the system Share menu at the mouse cursor. */
+  share: (paths: string[]) => invoke<void>("share", { paths }),
+  /** Apps that can open `path`, default first. */
+  openWithApps: (path: string) => invoke<App[]>("open_with_apps", { path }),
   pasteboardWrite: (paths: string[]) => invoke<boolean>("pasteboard_write", { paths }),
   pasteboardRead: () => invoke<string[]>("pasteboard_read"),
   dragIcon: (path: string) => invoke<string>("drag_icon", { path }),

@@ -156,6 +156,13 @@ export const commands: Command[] = [
     },
   },
   {
+    id: "file.share",
+    title: "Share…",
+    group: "File",
+    enabled: hasSelection,
+    run: () => attempt(() => api.share(selected())),
+  },
+  {
     id: "file.trash",
     title: "Move to Trash",
     group: "File",
@@ -247,6 +254,24 @@ export const commands: Command[] = [
 
 export const command = (id: string) => commands.find((c) => c.id === id)!;
 export const run = (id: string) => void command(id).run();
+
+let lastKey = { id: "", at: 0 };
+
+/** Runs a command for a keystroke. Shortcuts are owned by the keydown handler. */
+export function runFromKey(c: Command) {
+  lastKey = { id: c.id, at: performance.now() };
+  if (c.enabled?.() !== false) void c.run();
+}
+
+/**
+ * Runs a command from the menu bar. A menu accelerator may also fire for a
+ * keystroke the keydown handler already ran; skip that echo.
+ */
+export function runFromMenu(id: string) {
+  if (lastKey.id === id && performance.now() - lastKey.at < 300) return;
+  const c = command(id);
+  if (c.enabled?.() !== false) void c.run();
+}
 
 let lookVisible = false;
 
