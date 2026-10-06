@@ -186,7 +186,14 @@ pub fn remote_url(path: &Path) -> Result<Option<String>> {
     }
     let branch = repo.head().ok().and_then(|h| h.shorthand().ok().map(str::to_owned)).unwrap_or_else(|| "HEAD".into());
     let kind = if path.is_dir() { "tree" } else { "blob" };
-    Ok(Some(format!("{base}/{kind}/{branch}/{rel}")))
+    Ok(Some(format!("{base}/{kind}/{}/{}", encode_path(&branch), encode_path(&rel))))
+}
+
+/// Percent-encodes a path for a URL, keeping `/` separators (`a b#1` → `a%20b%231`).
+fn encode_path(p: &str) -> String {
+    use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+    const SET: &percent_encoding::AsciiSet = &NON_ALPHANUMERIC.remove(b'/').remove(b'-').remove(b'_').remove(b'.');
+    utf8_percent_encode(p, SET).to_string()
 }
 
 /// `git@host:o/r.git`, `ssh://git@host:22/o/r`, `https://u@host/o/r.git` → `https://host/o/r`.
@@ -279,6 +286,7 @@ mod tests {
             assert_eq!(web_base(i).as_deref(), Some(o));
         }
         assert_eq!(web_base("/local/path"), None);
+        assert_eq!(encode_path("docs/a b#1é.md"), "docs/a%20b%231%C3%A9.md");
     }
 
     #[test]
