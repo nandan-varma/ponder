@@ -89,6 +89,7 @@ function TabItem({ tab: t, active, closable, label, dropping }: { tab: Tab; acti
       title={t.path}
       // Files dragged onto a tab move into its folder.
       data-drop={t.path}
+      data-drop-tab={t.id}
       style={{
         transform: transform ? `translate3d(${transform.x}px, 0, 0)` : undefined,
         transition,
@@ -99,8 +100,8 @@ function TabItem({ tab: t, active, closable, label, dropping }: { tab: Tab; acti
         void tabMenu(t.id);
       }}
       className={clsx(
-        "group relative flex h-7 min-w-21 flex-[0_1_12rem] items-center rounded-lg pr-6 pl-3 text-xs transition-colors duration-150",
-        active ? "bg-raised text-fg" : "text-muted hover:bg-hover hover:text-fg",
+        "group relative flex h-8 w-40 min-w-40 shrink-0 items-center rounded-[10px] pr-6 pl-3 text-xs transition-[background-color,box-shadow,color] duration-150",
+        active ? "glass-tab-active text-fg" : "border border-transparent text-muted hover:bg-hover hover:text-fg",
         dropping && "bg-accent-soft text-fg ring-1 ring-accent/60",
         isDragging && "z-10 shadow-lg",
       )}

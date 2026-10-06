@@ -3,7 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { create } from "zustand";
 import { api, isDir } from "./api";
 import { reload, useListing } from "./listing";
-import { dirname } from "./path";
+import { accepts, PIN_ZONE, targetAt, transferable, type DropTarget } from "./dropTarget";
 import { useStore } from "./store";
 import { toast } from "./toast";
 import { transfer } from "./transfer";
@@ -18,9 +18,6 @@ import { transfer } from "./transfer";
  * Drop targets are any element with `data-drop="<folder path>"`.
  */
 
-/** Drop target id for the sidebar's free space: folders dropped there get pinned. */
-export const PIN_ZONE = "ponder:pin";
-
 interface DragState {
   /** Paths being dragged inside the window; null for drags from other apps. */
   paths: string[] | null;
@@ -33,18 +30,11 @@ interface DragState {
 
 export const useDrag = create<DragState | null>(() => null);
 
-const targetAt = (x: number, y: number) =>
-  document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop]")?.dataset.drop ?? null;
-
-/** A target that would be a no-op or invalid (into itself, or where it already is). */
-const pointless = (paths: string[], target: string) =>
-  target !== PIN_ZONE && paths.every((p) => p === target || target.startsWith(p + "/") || dirname(p) === target);
-
 const outside = (e: MouseEvent) => e.clientX <= 0 || e.clientY <= 0 || e.clientX >= innerWidth - 1 || e.clientY >= innerHeight - 1;
 
 export function startInternalDrag(paths: string[], e: MouseEvent) {
   let springTimer: ReturnType<typeof setTimeout> | null = null;
-  let springTarget: string | null = null;
+  let springTarget: DropTarget | null = null;
   let openedFolder: string | null = null;
   const clearSpring = () => {
     if (springTimer) clearTimeout(springTimer);
@@ -52,17 +42,18 @@ export function startInternalDrag(paths: string[], e: MouseEvent) {
     springTarget = null;
   };
   const update = (ev: MouseEvent) => {
-    const t = targetAt(ev.clientX, ev.clientY);
-    const target = t && !pointless(paths, t) ? t : openedFolder === useListing.getState().path ? openedFolder : null;
+    const hit = targetAt(ev.clientX, ev.clientY);
+    const target = hit && accepts(paths, hit.path) ? hit.path : openedFolder === useListing.getState().path ? openedFolder : null;
     useDrag.setState({ paths, x: ev.clientX, y: ev.clientY, copy: ev.altKey, target });
-    if (target !== springTarget) {
+    if (target !== springTarget?.path || hit?.tabId !== springTarget?.tabId) {
       clearSpring();
-      if (target && target !== PIN_ZONE && target !== useListing.getState().path) {
-        springTarget = target;
+      if (target && target !== PIN_ZONE && (hit?.tabId || target !== useListing.getState().path)) {
+        springTarget = hit;
         springTimer = setTimeout(() => {
           springTimer = null;
           openedFolder = target;
-          useStore.getState().navigate(target);
+          if (hit?.tabId) useStore.getState().selectTab(hit.tabId);
+          else useStore.getState().navigate(target);
           // Keep the opened folder as the destination until the pointer moves.
           useDrag.setState((s) => s && { ...s, target });
         }, 700);
@@ -72,22 +63,29 @@ export function startInternalDrag(paths: string[], e: MouseEvent) {
   const end = () => {
     clearSpring();
     window.removeEventListener("mousemove", move, true);
+    document.removeEventListener("mouseleave", leave, true);
     window.removeEventListener("mouseup", up, true);
     window.removeEventListener("keydown", key, true);
     window.removeEventListener("keyup", key, true);
     useDrag.setState(null, true);
   };
-  const move = (ev: MouseEvent) => {
-    if (!outside(ev)) return update(ev);
-    // Left the window: continue as a native drag to other apps.
+  const handoff = () => {
     end();
-    void api
-      .dragIcon(paths[0]!)
+    void api.dragIcon(paths[0]!)
       .then((icon) => startDrag({ item: paths, icon, mode: "copy" }))
       .catch((err) => toast(String(err), "error"));
   };
+  const move = (ev: MouseEvent) => {
+    if (outside(ev)) handoff();
+    else update(ev);
+  };
+  const leave = (ev: MouseEvent) => {
+    if (!ev.relatedTarget) handoff();
+  };
   const up = (ev: MouseEvent) => {
-    const { target } = useDrag.getState() ?? {};
+    const hit = targetAt(ev.clientX, ev.clientY);
+    const target = hit && accepts(paths, hit.path) ? hit.path
+      : openedFolder === useListing.getState().path ? openedFolder : null;
     end();
     ev.preventDefault();
     if (target) void drop(paths, target, ev.altKey);
@@ -97,6 +95,7 @@ export function startInternalDrag(paths: string[], e: MouseEvent) {
     else if (ev.key === "Alt") useDrag.setState((s) => s && { ...s, copy: ev.type === "keydown" });
   };
   window.addEventListener("mousemove", move, true);
+  document.addEventListener("mouseleave", leave, true);
   window.addEventListener("mouseup", up, true);
   window.addEventListener("keydown", key, true);
   window.addEventListener("keyup", key, true);
@@ -105,7 +104,7 @@ export function startInternalDrag(paths: string[], e: MouseEvent) {
 
 async function drop(paths: string[], target: string, copy: boolean) {
   if (target === PIN_ZONE) return pinFolders(paths);
-  const sources = paths.filter((p) => !pointless([p], target));
+  const sources = transferable(paths, target);
   if (!sources.length) return;
   const done = await transfer(sources, target, !copy);
   if (!done) return;
@@ -115,19 +114,55 @@ async function drop(paths: string[], target: string, copy: boolean) {
   if (target === useListing.getState().path) useStore.getState().select(done.created);
 }
 
-/** Drops from other apps. Same targets; falls back to the current folder. */
+/** Native Finder drops use the same destinations and spring opening as local drags. */
 export function listenForExternalDrops() {
-  return getCurrentWebview().onDragDropEvent(({ payload }) => {
-    if (payload.type === "leave") return useDrag.setState(null, true);
-    // Positions are physical pixels.
+  let paths: string[] = [];
+  let hover: DropTarget | null = null;
+  let openedFolder: string | null = null;
+  let springTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearSpring = () => {
+    if (springTimer) clearTimeout(springTimer);
+    springTimer = null;
+    hover = null;
+  };
+  const reset = () => {
+    clearSpring();
+    paths = [];
+    openedFolder = null;
+    useDrag.setState(null, true);
+  };
+  const listen = getCurrentWebview().onDragDropEvent(({ payload }) => {
+    if (payload.type === "leave") return reset();
+    if (payload.type === "enter") paths = payload.paths;
+    // Tauri reports physical pixels; DOM hit testing uses logical pixels.
     const x = payload.position.x / devicePixelRatio;
     const y = payload.position.y / devicePixelRatio;
-    const target = targetAt(x, y) ?? useListing.getState().path;
-    if (payload.type !== "drop") return useDrag.setState({ paths: null, target, copy: false, x, y });
-    useDrag.setState(null, true);
-    // We can't tell where foreign items come from, so never remove them: copy.
-    void drop(payload.paths, target, true);
+    const hit = targetAt(x, y);
+    const target = hit && accepts(paths, hit.path) ? hit.path
+      : openedFolder === useListing.getState().path ? openedFolder : null;
+    if (payload.type === "drop") {
+      const destination = target ?? (hit ? null : useListing.getState().path);
+      const dropped = payload.paths;
+      reset();
+      // Foreign drags have no reliable move intent. Copy them into Ponder.
+      if (destination) void drop(dropped, destination, true);
+      return;
+    }
+    useDrag.setState({ paths: null, target, copy: true, x, y });
+    if (target === hover?.path && hit?.tabId === hover?.tabId) return;
+    clearSpring();
+    if (target && target !== PIN_ZONE && (hit?.tabId || target !== useListing.getState().path)) {
+      hover = hit;
+      springTimer = setTimeout(() => {
+        springTimer = null;
+        openedFolder = target;
+        if (hit?.tabId) useStore.getState().selectTab(hit.tabId);
+        else useStore.getState().navigate(target);
+        useDrag.setState((state) => state && { ...state, target });
+      }, 700);
+    }
   });
+  return listen.then((unlisten) => () => { reset(); unlisten(); });
 }
 
 async function pinFolders(paths: string[]) {

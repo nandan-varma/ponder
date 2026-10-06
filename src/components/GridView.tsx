@@ -177,7 +177,7 @@ const Tile = memo(function Tile({
       <div
         className={clsx(
           "relative grid size-[72px] place-items-center rounded-xl transition-colors duration-150",
-          selected ? "bg-accent-soft" : "group-hover:bg-hover",
+          selected ? "glass-file-selected" : "border border-transparent group-hover:bg-hover",
           dropping && "bg-accent-soft ring-1 ring-accent",
         )}
       >
@@ -195,7 +195,7 @@ const Tile = memo(function Tile({
           data-name
           className={clsx(
             "line-clamp-2 max-w-full rounded-md px-1.5 py-px text-center text-xs leading-[1.35] break-words",
-            selected ? "bg-accent text-white" : "text-fg/90",
+            selected ? "bg-accent/85 text-white shadow-[0_2px_8px_-4px_rgb(0_0_0/0.45)]" : "text-fg/90",
             entry.hidden && !selected && "opacity-55",
           )}
         >

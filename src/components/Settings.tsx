@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { Eye, FolderOpen, PanelLeft, RotateCcw, Settings2, TerminalSquare, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { COLUMNS, COLUMN_IDS, DEFAULT_COLUMNS, toggleColumn } from "../lib/columns";
 import type { SortKey } from "../lib/format";
 import { basename } from "../lib/path";
@@ -11,30 +11,10 @@ import { attempt } from "../lib/toast";
 
 const EDITORS = ["Visual Studio Code", "Cursor", "Zed"];
 
-/**
- * In-app sheet rather than a second window: it shares the store directly and
- * a modal <dialog> gives focus trapping and esc-to-close for free.
- */
+/** Full content page, selected from the app sidebar. */
 export function Settings() {
-  const open = useStore((s) => s.settingsOpen);
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (open) ref.current?.showModal();
-    else ref.current?.close();
-  }, [open]);
   const close = () => useStore.getState().set({ settingsOpen: false });
-
-  return (
-    <dialog
-      ref={ref}
-      onClose={close}
-      onMouseDown={(e) => e.target === e.currentTarget && close()}
-      aria-label="Settings"
-      className="m-auto h-[calc(100vh-32px)] w-[calc(100vw-32px)] max-w-none rounded-2xl border border-stroke bg-popover p-0 text-fg shadow-2xl backdrop:bg-black/20 open:[animation:fade_150ms_ease-out]"
-    >
-      {open && <Body close={close} />}
-    </dialog>
-  );
+  return <Body close={close} />;
 }
 
 function Body({ close }: { close: () => void }) {
@@ -52,7 +32,7 @@ function Body({ close }: { close: () => void }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-14 shrink-0 items-center border-b border-stroke px-5">
+      <header className="flex h-14 shrink-0 items-center glass-divider-bottom px-5">
         <Settings2 size={17} className="mr-2 text-muted" />
         <h2 className="flex-1 text-[15px] font-semibold">Settings</h2>
         <button aria-label="Close" onClick={close} className="grid size-6 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg">
@@ -63,7 +43,7 @@ function Body({ close }: { close: () => void }) {
         <nav aria-label="Settings sections" className="flex shrink-0 gap-1 overflow-x-auto border-b border-stroke p-2 sm:w-48 sm:flex-col sm:border-b-0 sm:border-r sm:p-3">
           {navigation.map(({ id, label, icon: Icon }) => (
             <button key={id} onClick={() => setSection(id)} aria-current={section === id ? "page" : undefined}
-              className={clsx("flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition-colors", section === id ? "bg-accent-soft text-fg" : "text-muted hover:bg-hover hover:text-fg")}>
+              className={clsx("flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition-colors", section === id ? "glass-sidebar-active text-fg" : "text-muted hover:bg-hover hover:text-fg")}>
               <Icon size={15} />{label}
             </button>
           ))}
@@ -207,7 +187,7 @@ function Group({ title, action, children }: { title: string; action?: React.Reac
   return (
     <section className="pt-5">
       <div className="flex items-center justify-between pb-2"><h4 className="text-[12px] font-semibold text-muted">{title}</h4>{action}</div>
-      <div className="divide-y divide-stroke rounded-xl border border-stroke bg-hover/40">{children}</div>
+      <div className="divide-y divide-stroke rounded-xl border border-stroke bg-hover/30 shadow-[inset_0_1px_0_var(--glass-edge),0_8px_18px_-14px_var(--glass-shadow)]">{children}</div>
     </section>
   );
 }

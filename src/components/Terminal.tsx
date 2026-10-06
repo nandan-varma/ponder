@@ -92,7 +92,7 @@ export function Terminal() {
   };
 
   return (
-    <section style={{ height }} className="relative flex shrink-0 flex-col border-t border-stroke">
+    <section style={{ height }} className="relative flex shrink-0 flex-col glass-divider-top">
       <div
         className="absolute inset-x-0 -top-1 z-10 h-2 cursor-row-resize"
         onMouseDown={(e) => {

@@ -33,6 +33,8 @@ export default function App() {
   const ready = useStore((s) => s.home !== "");
   const previewOpen = useStore((s) => s.previewOpen);
   const terminalOpen = useStore((s) => s.terminalOpen);
+  const settingsOpen = useStore((s) => s.settingsOpen);
+  const activePath = useActiveTab()?.path;
   const [focused, setFocused] = useState(true);
   const dropTarget = useDropTarget();
 
@@ -61,7 +63,8 @@ export default function App() {
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar dropTarget={dropTarget} />
-        <main className="mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-stroke bg-card shadow-[0_8px_30px_-12px_rgb(0_0_0/0.5)]">
+        <main data-drop={settingsOpen ? undefined : activePath} className="mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-stroke bg-transparent shadow-[0_8px_30px_-12px_rgb(0_0_0/0.5)]">
+          {settingsOpen ? <Settings /> : <>
           <FolderBar />
           <div className="flex min-h-0 flex-1">
             <div className="flex min-w-0 flex-1 flex-col">
@@ -75,9 +78,9 @@ export default function App() {
               <Terminal />
             </Suspense>
           )}
+          </>}
         </main>
       </div>
-      <Settings />
       <FileDialogs />
       <BatchRename />
       <DragGhost />

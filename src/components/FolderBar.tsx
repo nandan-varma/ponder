@@ -23,7 +23,7 @@ export function FolderBar() {
   if (!tab) return null;
 
   return (
-    <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-stroke px-2.5">
+    <div className="flex h-12 shrink-0 items-center gap-1.5 glass-divider-bottom px-2.5">
       <IconButton label="Back" shortcut="mod+[" disabled={!tab.back.length} onClick={back} onContextMenu={() => historyMenu(-1)}>
         <ChevronLeft size={17} />
       </IconButton>
@@ -65,7 +65,7 @@ export function FolderBar() {
             onClick={() => set({ view: v })}
             className={clsx(
               "grid h-6 w-7 place-items-center rounded-md transition-all duration-150",
-              view === v ? "bg-raised text-fg shadow-sm" : "text-faint hover:text-fg",
+              view === v ? "glass-control-active text-fg" : "text-faint hover:text-fg",
             )}
           >
             <Icon size={14} />

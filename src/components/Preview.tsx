@@ -48,7 +48,7 @@ export function Preview() {
   const entry = selection.length === 1 ? entries.find((e) => e.path === selection[0]) : undefined;
 
   return (
-    <aside style={{ width }} className="relative flex shrink-0 flex-col overflow-hidden border-l border-stroke">
+    <aside style={{ width }} className="relative flex shrink-0 flex-col overflow-hidden glass-divider-left">
       <Resizer />
       {entry ? (
         <EntryPreview key={entry.path + entry.modified} entry={entry} />

@@ -150,7 +150,7 @@ function Header({ cols, template, scrolled }: { cols: ColumnId[]; template: stri
       onContextMenu={showColumnMenu}
       className={clsx(
         "grid h-8 shrink-0 items-center border-b px-2 text-[11px] text-faint transition-colors",
-        scrolled ? "border-stroke" : "border-transparent",
+        scrolled ? "border-stroke shadow-[0_1px_0_var(--glass-edge)]" : "border-transparent",
       )}
     >
       <SortButton label="Name" sortKey="name" className="pl-9" />
@@ -283,7 +283,7 @@ const Row = memo(function Row({
       style={{ transform: `translateY(${top}px)`, height: ROW, gridTemplateColumns: template }}
       className={clsx(
         "absolute inset-x-1.5 grid items-center rounded-lg px-0.5",
-        selected ? "bg-accent-soft" : "hover:bg-hover",
+        selected ? "glass-file-selected" : "border border-transparent hover:bg-hover",
         joinTop && "rounded-t-none",
         joinBottom && "rounded-b-none",
         cursor && "ring-1 ring-accent/50 ring-inset",

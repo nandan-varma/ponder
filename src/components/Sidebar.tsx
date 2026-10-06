@@ -2,12 +2,12 @@ import { closestCenter, DndContext, PointerSensor, useSensor, useSensors, type D
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import clsx from "clsx";
-import { AppWindow, Eject, ChevronRight, Code2, Download, FileText, Folder, HardDrive, House, Monitor, Pin, type LucideIcon } from "lucide-react";
+import { AppWindow, Eject, ChevronRight, Code2, Download, FileText, Folder, HardDrive, House, Monitor, Pin, Settings2, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { popupMenu, type Item as MenuEntry } from "../lib/menu";
 import { api, type Place } from "../lib/api";
-import { PIN_ZONE } from "../lib/dnd";
+import { PIN_ZONE } from "../lib/dropTarget";
 import { basename } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
 import { rankRecents } from "../lib/visits";
@@ -89,6 +89,7 @@ export function Sidebar({ dropTarget }: { dropTarget: string | null }) {
     })),
   );
   const current = useActiveTab()?.path;
+  const settingsOpen = useStore((state) => state.settingsOpen);
 
   const hidden = new Set(s.hiddenPlaces);
   const places = ordered(rawPlaces, s.placeOrder).filter((p) => !hidden.has(p.path));
@@ -125,6 +126,12 @@ export function Sidebar({ dropTarget }: { dropTarget: string | null }) {
           ),
         )}
       </nav>
+      <div className="glass-divider-top mx-2 mb-2 pt-2">
+        <button type="button" onClick={() => s.set({ settingsOpen: true })}
+          aria-current={settingsOpen ? "page" : undefined}
+          className={clsx("flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px]", settingsOpen ? "glass-sidebar-active text-fg" : "border border-transparent text-muted hover:bg-hover hover:text-fg")}
+        ><Settings2 size={16} />Settings</button>
+      </div>
       <Resizer />
     </aside>
   );
@@ -192,7 +199,7 @@ function Section({
   };
 
   return (
-    <section className="mb-3">
+    <section className="mb-4">
       <button
         aria-expanded={!collapsed}
         onClick={toggle}
@@ -202,7 +209,8 @@ function Section({
         }}
         className="group flex h-6 w-full items-center gap-1 rounded-md px-2.5 text-[11px] font-medium text-faint hover:text-muted"
       >
-        {SECTIONS[id]}
+        <span>{SECTIONS[id]}</span>
+        <span className="ml-1 h-px flex-1 bg-stroke" />
         <ChevronRight size={11} className={clsx("opacity-0 transition-transform duration-150 group-hover:opacity-100", !collapsed && "rotate-90")} />
       </button>
       {!collapsed && (
@@ -250,8 +258,8 @@ function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dro
         void itemMenu(section, path);
       }}
       className={clsx(
-        "group flex h-[30px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors duration-150",
-        active ? "bg-raised text-fg" : "text-muted hover:bg-hover hover:text-fg",
+        "group flex h-[32px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-[background-color,box-shadow,color] duration-150",
+        active ? "glass-sidebar-active text-fg" : "border border-transparent text-muted hover:bg-hover hover:text-fg",
         dropping && "bg-accent-soft text-fg ring-1 ring-accent/60",
         isDragging && "relative z-10 bg-raised shadow-lg",
       )}

@@ -38,7 +38,7 @@ export function IconButton({
       className={clsx(
         "grid size-7 shrink-0 place-items-center rounded-lg text-muted transition-colors duration-150",
         "hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-30",
-        active && "bg-raised text-fg",
+        active && "glass-control-active text-fg",
         className,
       )}
     >
