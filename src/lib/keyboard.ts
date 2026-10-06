@@ -1,5 +1,6 @@
+import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
-import { commands, quickLook } from "./commands";
+import { commands, quickLook, runFromMenu, runFromKey } from "./commands";
 import { matches } from "./keys";
 import { useListing } from "./listing";
 import { useStore } from "./store";
@@ -42,7 +43,35 @@ function typeSelect(char: string) {
   if (hit) useStore.getState().select([hit.path]);
 }
 
-const isEditable = (t: EventTarget | null) =>
+export interface PanelKey {
+  key: string;
+  shift: boolean;
+  meta: boolean;
+  alt: boolean;
+  ctrl: boolean;
+}
+
+/** A key the Quick Look panel forwarded, as the keydown the webview would have seen. */
+export function panelKeyEvent(k: PanelKey) {
+  const code = /^[a-z]$/i.test(k.key)
+    ? `Key${k.key.toUpperCase()}`
+    : /^\d$/.test(k.key)
+      ? `Digit${k.key}`
+      : k.key === " "
+        ? "Space"
+        : k.key;
+  return new KeyboardEvent("keydown", {
+    key: k.key,
+    code,
+    shiftKey: k.shift,
+    metaKey: k.meta,
+    altKey: k.alt,
+    ctrlKey: k.ctrl,
+    cancelable: true,
+  });
+}
+
+export const isEditable = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, .xterm") !== null);
 
 export function useKeyboard() {
@@ -54,8 +83,7 @@ export function useKeyboard() {
       const cmd = commands.find((c) => [c.shortcut, ...(c.alt ?? [])].some((k) => k && matches(e, k)));
       if (cmd) {
         e.preventDefault();
-        if (cmd.enabled?.() !== false) void cmd.run();
-        return;
+        return runFromKey(cmd);
       }
 
       const cols = s.view === "grid" ? layout.columns : 1;
@@ -79,12 +107,28 @@ export function useKeyboard() {
     };
     window.addEventListener("keydown", onKey);
 
+    // The Quick Look panel is key while open; it hands back keys it doesn't use
+    // (arrows, space, esc…) so they drive the file list as usual.
+    const unPanel = listen<PanelKey>("quicklook-key", ({ payload }) => onKey(panelKeyEvent(payload)));
+
+    // Edit ▸ Cut/Copy/Paste are native items: in text fields they edit text,
+    // elsewhere the webview raises these events and they act on files.
+    const clip = (id: string) => (e: ClipboardEvent) => {
+      if (isEditable(e.target)) return;
+      e.preventDefault();
+      runFromMenu(id);
+    };
+    const clipboard = { copy: clip("edit.copy"), cut: clip("edit.cut"), paste: clip("edit.paste") };
+    for (const [type, fn] of Object.entries(clipboard)) document.addEventListener(type, fn as EventListener);
+
     // Keep an open Quick Look panel in step with the selection.
     const unsub = useStore.subscribe((s, prev) => {
       if (s.selection !== prev.selection) void quickLook("update");
     });
     return () => {
       window.removeEventListener("keydown", onKey);
+      void unPanel.then((f) => f());
+      for (const [type, fn] of Object.entries(clipboard)) document.removeEventListener(type, fn as EventListener);
       unsub();
     };
   }, []);

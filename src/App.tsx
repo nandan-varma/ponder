@@ -16,6 +16,7 @@ import { Toasts } from "./components/Toasts";
 import { listenForDrops } from "./lib/dnd";
 import { useKeyboard } from "./lib/keyboard";
 import { useDirectorySync, useListing } from "./lib/listing";
+import { installMenuBar } from "./lib/menu";
 import { useStore } from "./lib/store";
 
 export default function App() {
@@ -29,7 +30,9 @@ export default function App() {
     void homeDir().then((h) => useStore.getState().init(h));
     const unFocus = getCurrentWindow().onFocusChanged(({ payload }) => setFocused(payload));
     const unDrop = listenForDrops(setDropTarget);
+    const unMenu = installMenuBar();
     return () => {
+      void unMenu.then((f) => f());
       void unFocus.then((f) => f());
       void unDrop.then((f) => f());
     };

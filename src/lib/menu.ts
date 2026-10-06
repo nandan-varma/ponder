@@ -1,11 +1,31 @@
-import { Menu, type MenuItemOptions, type PredefinedMenuItemOptions } from "@tauri-apps/api/menu";
-import { command } from "./commands";
+import {
+  Menu,
+  MenuItem,
+  Submenu,
+  type IconMenuItemOptions,
+  type MenuItemOptions,
+  type PredefinedMenuItemOptions,
+  type SubmenuOptions,
+} from "@tauri-apps/api/menu";
+import { openPath } from "@tauri-apps/plugin-opener";
+import { api, iconUrl } from "./api";
+import { command, commands, runFromMenu, type Command } from "./commands";
+import { isEditable } from "./keyboard";
+import { useListing } from "./listing";
 import { useStore } from "./store";
+import { attempt } from "./toast";
 
 const ACCEL: Record<string, string> = { mod: "Cmd", alt: "Alt", shift: "Shift", ctrl: "Ctrl", up: "Up", down: "Down", backspace: "Backspace", space: "Space", enter: "Enter" };
-const accelerator = (s?: string) => s?.split("+").map((p) => ACCEL[p] ?? p.toUpperCase()).join("+");
+export const accelerator = (s?: string) => s?.split("+").map((p) => ACCEL[p] ?? p.toUpperCase()).join("+");
 
-type Item = MenuItemOptions | PredefinedMenuItemOptions;
+/**
+ * Menu bar accelerator: the first shortcut with ⌘ or ⌃. Plain keys (space,
+ * enter, /) stay with the keydown handler so they never steal typing.
+ */
+export const menuAccelerator = (c: Pick<Command, "shortcut" | "alt">) =>
+  accelerator([c.shortcut, ...(c.alt ?? [])].find((k) => k && /(^|\+)(mod|ctrl)\+./.test(k)));
+
+type Item = MenuItemOptions | PredefinedMenuItemOptions | SubmenuOptions | IconMenuItemOptions;
 const sep: Item = { item: "Separator" };
 
 function item(id: string, title?: string): Item {
@@ -31,6 +51,8 @@ export async function showContextMenu(onItem: boolean) {
         item("open.cursor"),
         item("open.zed"),
         item("open.finder"),
+        ...(await openWith()),
+        item("file.share"),
         sep,
         item("file.rename"),
         item("file.duplicate"),
@@ -55,4 +77,86 @@ export async function showContextMenu(onItem: boolean) {
       ];
   const menu = await Menu.new({ items });
   await menu.popup();
+}
+
+/** "Open With" submenu for the first selected item, default app first. */
+async function openWith(): Promise<Item[]> {
+  const path = useStore.getState().selection[0];
+  const apps = path ? ((await attempt(() => api.openWithApps(path))) ?? []) : [];
+  if (!apps.length) return [];
+  const icons = await Promise.all(
+    apps.map((a) =>
+      fetch(iconUrl(a.path, 16))
+        .then((r) => (r.ok ? r.arrayBuffer() : undefined))
+        .catch(() => undefined),
+    ),
+  );
+  const items: Item[] = apps.map((a, i) => ({
+    text: i === 0 ? `${a.name} (default)` : a.name,
+    ...(icons[i] && { icon: new Uint8Array(icons[i]) }),
+    action: () => void attempt(() => openPath(path!, a.path)),
+  }));
+  if (items.length > 1) items.splice(1, 0, sep);
+  return [{ text: "Open With", items }];
+}
+
+/** Items placed by hand in the menu bar rather than by group. */
+const NATIVE_EDIT = new Set(["edit.copy", "edit.cut", "edit.paste", "edit.selectAll"]);
+
+/** The macOS menu bar, generated from the command registry. */
+export async function installMenuBar() {
+  const live: [Command, MenuItem][] = [];
+  const barItem = async (c: Command, run = () => runFromMenu(c.id)) => {
+    const m = await MenuItem.new({ id: c.id, text: c.title, accelerator: menuAccelerator(c), action: run });
+    live.push([c, m]);
+    return m;
+  };
+  const group = (g: Command["group"]) =>
+    Promise.all(commands.filter((c) => c.group === g && !NATIVE_EDIT.has(c.id)).map((c) => barItem(c)));
+
+  // Select All acts on text when a field has focus, else on the files.
+  const selectAll = await barItem(command("edit.selectAll"), () => {
+    const el = document.activeElement;
+    if (isEditable(el)) (el as HTMLInputElement).select?.();
+    else runFromMenu("edit.selectAll");
+  });
+
+  const windowMenu = await Submenu.new({
+    text: "Window",
+    items: [{ item: "Minimize" }, { item: "Maximize" }, sep, ...(await group("Window")), sep, { item: "BringAllToFront" }],
+  });
+  const help = await Submenu.new({ text: "Help", items: [] });
+  const menu = await Menu.new({
+    items: [
+      {
+        text: "Ponder",
+        items: [{ item: { About: null } }, sep, { item: "Services" }, sep, { item: "Hide" }, { item: "HideOthers" }, { item: "ShowAll" }, sep, { item: "Quit" }],
+      },
+      { text: "File", items: [...(await group("File")), sep, ...(await group("Open"))] },
+      {
+        text: "Edit",
+        items: [{ item: "Undo" }, { item: "Redo" }, sep, { item: "Cut" }, { item: "Copy" }, { item: "Paste" }, selectAll, sep, ...(await group("Edit"))],
+      },
+      { text: "View", items: [...(await group("View")), sep, { item: "Fullscreen" }] },
+      { text: "Go", items: await group("Go") },
+      windowMenu,
+      help,
+    ],
+  });
+  await menu.setAsAppMenu();
+  await windowMenu.setAsWindowsMenuForNSApp();
+  await help.setAsHelpMenuForNSApp();
+
+  // Mirror enabled state (selection, current folder) into the menu bar.
+  const shown = new Map<MenuItem, boolean>();
+  const refresh = () => {
+    for (const [c, m] of live) {
+      const on = c.enabled?.() ?? true;
+      if (shown.get(m) !== on) void m.setEnabled(on);
+      shown.set(m, on);
+    }
+  };
+  refresh();
+  const unsubs = [useStore.subscribe(refresh), useListing.subscribe(refresh)];
+  return () => unsubs.forEach((u) => u());
 }

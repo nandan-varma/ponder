@@ -1,18 +1,82 @@
-//! Thin AppKit bridge: window glass, Quick Look, Finder icons and the file pasteboard.
+//! Thin AppKit bridge: window glass, Quick Look, sharing, Open With, Finder icons and the file pasteboard.
 
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void};
+use std::sync::OnceLock;
 
 use objc2::rc::Retained;
-use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBitmapImageFileType, NSBitmapImageRep, NSColor, NSPasteboard, NSPasteboardTypeFileURL,
-    NSPasteboardWriting, NSTitlebarSeparatorStyle, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowOrderingMode, NSWorkspace,
+    NSAutoresizingMaskOptions, NSBitmapImageFileType, NSBitmapImageRep, NSColor, NSEvent, NSEventModifierFlags,
+    NSEventType, NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardWriting, NSSharingServicePicker,
+    NSTitlebarSeparatorStyle, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowOrderingMode, NSWorkspace,
 };
-use objc2_foundation::{NSArray, NSDictionary, NSInteger, NSPoint, NSRect, NSSize, NSString, NSURL};
-use objc2_quick_look_ui::{QLPreviewItem, QLPreviewPanel, QLPreviewPanelDataSource};
+use objc2_foundation::{
+    NSArray, NSDictionary, NSFileManager, NSInteger, NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL,
+};
+use objc2_quick_look_ui::{QLPreviewItem, QLPreviewPanel, QLPreviewPanelDataSource, QLPreviewPanelDelegate};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter};
+
+/// A key pressed while the Quick Look panel is key, replayed in the webview.
+#[derive(Clone, Serialize)]
+pub struct PanelKey {
+    key: String,
+    shift: bool,
+    meta: bool,
+    alt: bool,
+    ctrl: bool,
+}
+
+/// DOM `KeyboardEvent.key` for an AppKit virtual key code, if it's a named key.
+fn dom_key(code: u16) -> Option<&'static str> {
+    Some(match code {
+        36 => "Enter",
+        48 => "Tab",
+        49 => " ",
+        51 => "Backspace",
+        53 => "Escape",
+        115 => "Home",
+        119 => "End",
+        123 => "ArrowLeft",
+        124 => "ArrowRight",
+        125 => "ArrowDown",
+        126 => "ArrowUp",
+        _ => return None,
+    })
+}
+
+fn forward_key(event: &NSEvent) -> bool {
+    let Some(app) = APP.get() else { return false };
+    if event.r#type() != NSEventType::KeyDown {
+        return false;
+    }
+    let key = match dom_key(event.keyCode()) {
+        Some(k) => k.to_owned(),
+        None => match event.charactersIgnoringModifiers() {
+            Some(c) if !c.is_empty() => c.to_string(),
+            _ => return false,
+        },
+    };
+    let flags = event.modifierFlags();
+    let key = PanelKey {
+        key,
+        shift: flags.contains(NSEventModifierFlags::Shift),
+        meta: flags.contains(NSEventModifierFlags::Command),
+        alt: flags.contains(NSEventModifierFlags::Option),
+        ctrl: flags.contains(NSEventModifierFlags::Control),
+    };
+    app.emit("quicklook-key", key).is_ok()
+}
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// Lets the Quick Look panel forward the keys it doesn't handle to the webview.
+pub fn init(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+}
 
 struct SourceIvars {
     urls: RefCell<Vec<Retained<NSURL>>>,
@@ -25,6 +89,18 @@ define_class!(
     struct PreviewSource;
 
     unsafe impl NSObjectProtocol for PreviewSource {}
+
+    unsafe impl NSWindowDelegate for PreviewSource {}
+
+    unsafe impl QLPreviewPanelDelegate for PreviewSource {
+        /// The panel takes key focus, so arrows/space/esc land here instead of the
+        /// file list. Replay them in the webview so the selection moves and the
+        /// panel follows, like Finder.
+        #[unsafe(method(previewPanel:handleEvent:))]
+        fn handle_event(&self, _panel: Option<&QLPreviewPanel>, event: Option<&NSEvent>) -> bool {
+            event.is_some_and(forward_key)
+        }
+    }
 
     unsafe impl QLPreviewPanelDataSource for PreviewSource {
         #[unsafe(method(numberOfPreviewItemsInPreviewPanel:))]
@@ -68,8 +144,8 @@ pub enum QuickLook {
     Close,
 }
 
-/// Must run on the main thread. The panel is ordered front without becoming key,
-/// so the file list keeps keyboard focus — arrow keys move the selection like Finder.
+/// Must run on the main thread. The panel becomes key when shown; keys it doesn't
+/// use come back through `previewPanel:handleEvent:` and are replayed in the webview.
 pub fn quick_look(mtm: MainThreadMarker, paths: &[String], index: usize, action: QuickLook) {
     let panel = unsafe { QLPreviewPanel::sharedPreviewPanel(mtm) };
     let Some(panel) = panel else { return };
@@ -85,13 +161,58 @@ pub fn quick_look(mtm: MainThreadMarker, paths: &[String], index: usize, action:
         *source.ivars().urls.borrow_mut() = paths.iter().map(|p| file_url(p)).collect();
         unsafe {
             panel.setDataSource(Some(ProtocolObject::from_ref(&**source)));
+            panel.setDelegate(Some(AsRef::<AnyObject>::as_ref(&**source)));
             panel.reloadData();
             panel.setCurrentPreviewItemIndex(index as NSInteger);
         }
     });
     if !visible {
-        panel.orderFront(None);
+        panel.makeKeyAndOrderFront(None);
     }
+}
+
+thread_local! {
+    // Keep the picker alive while its popover is up.
+    static PICKER: RefCell<Option<Retained<NSSharingServicePicker>>> = const { RefCell::new(None) };
+}
+
+/// Shows the system Share menu for `paths` at the mouse cursor. Must run on the main thread.
+pub fn share(window: &NSWindow, paths: &[String]) {
+    let Some(view) = window.contentView() else { return };
+    let urls: Vec<_> = paths.iter().map(|p| file_url(p)).collect();
+    let items = NSArray::from_retained_slice(&urls);
+    // SAFETY: NSSharingServicePicker takes an untyped array of shareable objects; NSURL is one.
+    let items = unsafe { &*(&*items as *const NSArray<NSURL>).cast::<NSArray<AnyObject>>() };
+    let picker = unsafe { NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), items) };
+    let at = view.convertPoint_fromView(window.mouseLocationOutsideOfEventStream(), None);
+    picker.showRelativeToRect_ofView_preferredEdge(NSRect::new(at, NSSize::new(1.0, 1.0)), &view, NSRectEdge::MinY);
+    PICKER.with_borrow_mut(|slot| *slot = Some(picker));
+}
+
+#[derive(Serialize)]
+pub struct App {
+    name: String,
+    path: String,
+}
+
+/// Apps that can open `path`, the default one first.
+pub fn open_with_apps(path: &str) -> Vec<App> {
+    let ws = NSWorkspace::sharedWorkspace();
+    let url = file_url(path);
+    let default = ws.URLForApplicationToOpenURL(&url);
+    let fm = NSFileManager::defaultManager();
+    let mut seen = std::collections::HashSet::new();
+    default
+        .into_iter()
+        .chain(ws.URLsForApplicationsToOpenURL(&url))
+        .filter_map(|u| u.path())
+        .map(|p| p.to_string())
+        .filter(|p| seen.insert(p.clone()))
+        .map(|path| {
+            let name = fm.displayNameAtPath(&NSString::from_str(&path)).to_string();
+            App { name: name.strip_suffix(".app").unwrap_or(&name).to_owned(), path }
+        })
+        .collect()
 }
 
 pub fn quick_look_visible(mtm: MainThreadMarker) -> bool {
