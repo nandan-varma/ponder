@@ -5,6 +5,7 @@ vi.mock("./api", () => ({ api: { listDir: (p: string) => listDir(p), gitInfo: as
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 const { reload, reuseEntries, useListing } = await import("./listing");
+const { useStore } = await import("./store");
 
 describe("reload", () => {
   beforeEach(() => {
@@ -25,6 +26,26 @@ describe("reload", () => {
     resolvers[1]!();
     await Promise.all(burst);
     expect(listDir).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("load", () => {
+  const e = (name: string) => ({ name, path: `/d/${name}`, kind: "file", targetKind: "file", size: 1, modified: 0, created: 0, hidden: false });
+  beforeEach(() => useListing.setState({ path: "/d" }));
+
+  it("prunes vanished paths in this folder from the selection and cut set", async () => {
+    useStore.setState({ selection: ["/d/a", "/d/b"], cut: ["/d/a", "/d/b", "/elsewhere/c"] });
+    listDir.mockResolvedValue([e("a")]);
+    await reload("/d");
+    expect(useStore.getState().selection).toEqual(["/d/a"]);
+    expect(useStore.getState().cut).toEqual(["/d/a", "/elsewhere/c"]);
+  });
+
+  it("clears the cut set once all of it is gone", async () => {
+    useStore.setState({ cut: ["/d/x"] });
+    listDir.mockResolvedValue([]);
+    await reload("/d");
+    expect(useStore.getState().cut).toBeNull();
   });
 });
 
