@@ -254,7 +254,6 @@ thread_local! {
     static PICKER: RefCell<Option<Retained<NSSharingServicePicker>>> = const { RefCell::new(None) };
 }
 
-/// Shows the system Share menu for `paths` at the mouse cursor. Must run on the main thread.
 /// A rect in the webview's coordinates: CSS pixels, origin top-left.
 #[derive(serde::Deserialize)]
 pub struct Anchor {
@@ -264,6 +263,7 @@ pub struct Anchor {
     height: f64,
 }
 
+/// Shows the system Share menu for `paths` next to `anchor`. Must run on the main thread.
 pub fn share(window: &NSWindow, paths: &[String], anchor: Anchor) {
     let Some(view) = window.contentView() else { return };
     let urls: Vec<_> = paths.iter().map(|p| file_url(p)).collect();
