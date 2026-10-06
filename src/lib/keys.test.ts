@@ -14,6 +14,7 @@ describe("matches", () => {
   it("names special keys", () => {
     expect(matches(ev({ key: " ", code: "Space" }), "space")).toBe(true);
     expect(matches(ev({ key: "ArrowUp", code: "ArrowUp", metaKey: true }), "mod+up")).toBe(true);
+    expect(matches(ev({ key: "¡", code: "Digit1", metaKey: true, altKey: true, ctrlKey: true }), "ctrl+alt+mod+1")).toBe(true);
     expect(matches(ev({ key: ">", code: "Period", metaKey: true, shiftKey: true }), "mod+shift+.")).toBe(true);
   });
 });

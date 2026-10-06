@@ -4,7 +4,7 @@ import { useState } from "react";
 import { COLUMNS, COLUMN_IDS, DEFAULT_COLUMNS, toggleColumn } from "../lib/columns";
 import type { SortKey } from "../lib/format";
 import { basename } from "../lib/path";
-import { PREVIEW_WIDTH, SIDEBAR_WIDTH, useStore, type SectionId } from "../lib/store";
+import { FONT_SIZE, PREVIEW_WIDTH, SIDEBAR_WIDTH, useStore, type SectionId } from "../lib/store";
 import { SECTIONS } from "./Sidebar";
 import { api } from "../lib/api";
 import { attempt } from "../lib/toast";
@@ -28,8 +28,7 @@ export function Settings() {
   ] as const;
 
   return (
-    // App shortcuts are off while Settings is open, so esc is handled here; fields keep it for themselves.
-    <div className="flex h-full min-h-0 flex-col" onKeyDown={(e) => e.key === "Escape" && !(e.target as HTMLElement).matches("input:not([type=checkbox]):not([type=range]), select") && close()}>
+    <div className="flex h-full min-h-0 flex-col">
       <header className="flex h-14 shrink-0 items-center glass-divider-bottom px-5">
         <Settings2 size={17} className="mr-2 text-muted" />
         <h2 className="flex-1 text-[15px] font-semibold">Settings</h2>
@@ -55,6 +54,12 @@ export function Settings() {
           </Row>
           <Row label="Glass blur">
             <Range value={s.blur} min={0} max={60} step={1} onChange={(blur) => s.set({ blur })} format={(v) => `${v}`} />
+          </Row>
+          <Row label="Density" plain>
+            <Segmented label="Density" value={s.density} options={{ compact: "Compact", comfortable: "Comfortable" }} onChange={(density) => s.set({ density })} />
+          </Row>
+          <Row label="Text size">
+            <Range value={s.fontSize} min={FONT_SIZE.min} max={FONT_SIZE.max} step={1} onChange={(fontSize) => s.set({ fontSize })} format={(v) => `${v}px`} />
           </Row>
           <Row label="Tint opacity">
             <Range value={s.tint} min={0.5} max={1.15} step={0.05} onChange={(tint) => s.set({ tint })} format={(v) => `${Math.round(v * 100)}%`} />

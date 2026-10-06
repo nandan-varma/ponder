@@ -6,9 +6,6 @@ import { matches } from "./keys";
 import { useListing } from "./listing";
 import { useStore } from "./store";
 
-/** Grid views report their column count so ↑/↓ move by a row. */
-export const layout = { columns: 1 };
-
 function moveCursor(delta: number, extend: boolean) {
   const { entries } = useListing.getState();
   if (!entries.length) return;
@@ -87,10 +84,17 @@ export const modalOpen = () => document.querySelector("dialog[open]") !== null;
 export const isEditable = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, .xterm") !== null);
 
+const textField = (t: EventTarget | null) =>
+  t instanceof HTMLElement && t.matches("input:not([type=checkbox]):not([type=range]), select, textarea");
+
 export function useKeyboard() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
+      // App shortcuts are off in Settings; esc closes it unless a text field or select wants it.
+      if (s.settingsOpen && e.key === "Escape" && !e.isComposing && !modalOpen() && !textField(e.target)) {
+        return s.set({ settingsOpen: false });
+      }
       if (e.isComposing || s.settingsOpen || s.renaming || isEditable(e.target) || modalOpen()) return;
 
       const cmd = commands.find((c) => [c.shortcut, ...(c.alt ?? [])].some((k) => k && matches(e, k)));
@@ -99,7 +103,7 @@ export function useKeyboard() {
         return runFromKey(cmd);
       }
 
-      const cols = s.view === "grid" ? layout.columns : 1;
+      const cols = s.view === "grid" ? s.gridColumns : 1;
       const nav: Record<string, () => void> = {
         ArrowDown: () => moveCursor(cols, e.shiftKey),
         ArrowUp: () => moveCursor(-cols, e.shiftKey),

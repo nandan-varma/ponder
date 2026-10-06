@@ -2,7 +2,6 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
 import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { isDir, type Entry, type GitStatus } from "../lib/api";
-import { layout } from "../lib/keyboard";
 import { useListing } from "../lib/listing";
 import { backgroundContextMenu, itemContextMenu, itemMouseDown } from "../lib/pointer";
 import { useStore } from "../lib/store";
@@ -63,7 +62,7 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  layout.columns = columns;
+  useEffect(() => useStore.getState().set({ gridColumns: columns }), [columns]);
 
   const rows = Math.ceil(entries.length / columns);
   const virtual = useVirtualizer({

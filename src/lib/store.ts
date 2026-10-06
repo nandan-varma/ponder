@@ -13,6 +13,7 @@ export interface Tab {
 
 export type View = "list" | "grid";
 export type Appearance = "system" | "light" | "dark";
+export type Density = "compact" | "comfortable";
 export type SectionId = "pinned" | "places" | "recent" | "volumes";
 
 interface State {
@@ -50,6 +51,8 @@ interface State {
   pathEditing: boolean;
   /** Recently closed tabs, newest last, for ⇧⌘T. Session only. */
   closedTabs: Tab[];
+  /** Tiles per row in the grid view, so ↑/↓ move by a row. Session only. */
+  gridColumns: number;
 
   // Settings
   appearance: Appearance;
@@ -58,6 +61,9 @@ interface State {
   /** Multiplier on surface tint opacity. */
   tint: number;
   defaultView: View;
+  density: Density;
+  /** Base UI text size in px; everything sized in em/rem scales with it. */
+  fontSize: number;
   foldersFirst: boolean;
   /** App name passed to `open -a`. */
   editor: string;
@@ -156,13 +162,17 @@ export const sidebarCss = (w: number) =>
   `clamp(${SIDEBAR_WIDTH.min}px, calc(100vw - ${LIST_MIN + PREVIEW_WIDTH.min}px), ${w}px)`;
 export const previewCss = (w: number, sidebar: number) =>
   `clamp(${PREVIEW_WIDTH.min}px, calc(100vw - ${sidebarCss(sidebar)} - ${LIST_MIN}px), ${w}px)`;
+/** Shared by sanitize and the Settings slider. */
+export const FONT_SIZE = { min: 11, max: 16 };
+/** List row height in px: density sets it at the default 13px text, and it grows with the text. */
+export const rowHeight = (density: Density, fontSize: number) => Math.round((density === "compact" ? 24 : 28) * (fontSize / 13));
 const SORT_KEYS: SortKey[] = ["name", "modified", "created", "size", "kind", "ext"];
 const clamp = (v: unknown, { min, max }: { min: number; max: number }, fallback: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
 
 const PERSISTED = [
   "tabs", "activeId", "showHidden", "sort", "previewOpen", "sidebarWidth", "previewWidth", "recentSearches", "pinned",
-  "visits", "columns", "columnWidths", "appearance", "blur", "tint", "defaultView", "foldersFirst", "editor", "shell",
+  "visits", "columns", "columnWidths", "appearance", "blur", "tint", "defaultView", "density", "fontSize", "foldersFirst", "editor", "shell",
   "terminalFontSize", "hiddenSections", "collapsedSections", "hiddenPlaces", "placeOrder", "onboardingComplete",
 ] as const satisfies readonly (keyof State)[];
 type Persisted = Pick<State, (typeof PERSISTED)[number]>;
@@ -209,6 +219,8 @@ export function sanitize(raw: unknown, d: State): Partial<State> {
     terminalFontSize: clamp(out.terminalFontSize, { min: 9, max: 20 }, d.terminalFontSize),
     appearance: oneOf(out.appearance, ["system", "light", "dark"] as const, d.appearance),
     defaultView: oneOf(out.defaultView, ["list", "grid"] as const, d.defaultView),
+    density: oneOf(out.density, ["compact", "comfortable"] as const, d.density),
+    fontSize: Math.round(clamp(out.fontSize, FONT_SIZE, d.fontSize)),
     recentSearches: strings(out.recentSearches ?? d.recentSearches),
     pinned: strings(out.pinned ?? d.pinned),
     hiddenPlaces: strings(out.hiddenPlaces ?? d.hiddenPlaces),
@@ -224,6 +236,17 @@ const persistedTabs = (tabs: Tab[]) => {
   if (tabs !== tabsIn) [tabsIn, tabsOut] = [tabs, tabs.map((t) => ({ ...t, back: [], forward: [] }))];
   return tabsOut;
 };
+/** Upgrades stored state from older versions; `sanitize` then fills fields added since. */
+export function migrate(old: unknown, version: number, now = Date.now()) {
+  let s = old as { recent?: string[]; visits?: Visits };
+  if (version < 2) {
+    const { recent = [], ...rest } = s;
+    // Seed frecency from the old newest-first list.
+    s = { ...rest, visits: Object.fromEntries(recent.map((p, i) => [p, { count: 1, last: now - i }])) };
+  }
+  if (version < 3) s = { ...s, visits: mergeLegacyFrecency(s.visits ?? {}) };
+  return s;
+}
 const uid = () => crypto.randomUUID();
 const newTab = (path: string): Tab => ({ id: uid(), path, back: [], forward: [] });
 
@@ -260,11 +283,14 @@ export const useStore = create<State & Actions>()(
         settingsOpen: false,
         onboardingComplete: false,
         closedTabs: [],
+        gridColumns: 1,
         pathEditing: false,
         appearance: "system",
         blur: 24,
         tint: 1,
         defaultView: "list",
+        density: "comfortable",
+        fontSize: 13,
         foldersFirst: true,
         editor: "Visual Studio Code",
         shell: "/bin/zsh",
@@ -388,17 +414,7 @@ export const useStore = create<State & Actions>()(
       name: "ponder",
       storage: storage as never,
       version: 3,
-      migrate: (old, version) => {
-        let s = old as { recent?: string[]; visits?: Visits };
-        if (version < 2) {
-          const { recent = [], ...rest } = s;
-          const now = Date.now();
-          // Seed frecency from the old newest-first list.
-          s = { ...rest, visits: Object.fromEntries(recent.map((p, i) => [p, { count: 1, last: now - i }])) };
-        }
-        if (version < 3) s = { ...s, visits: mergeLegacyFrecency(s.visits ?? {}) };
-        return s as never;
-      },
+      migrate: (old, version) => migrate(old, version) as never,
       merge: (persisted, current) => ({ ...current, ...sanitize(persisted, current) }),
       partialize: ({ tabs, activeId, showHidden, sort, previewOpen, sidebarWidth, pinned, visits, ...s }) => ({
         tabs: persistedTabs(tabs),
@@ -417,6 +433,8 @@ export const useStore = create<State & Actions>()(
         blur: s.blur,
         tint: s.tint,
         defaultView: s.defaultView,
+        density: s.density,
+        fontSize: s.fontSize,
         foldersFirst: s.foldersFirst,
         editor: s.editor,
         shell: s.shell,

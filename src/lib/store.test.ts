@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { coalescedStorage, PREVIEW_WIDTH, resizedWidth, sanitize, SIDEBAR_WIDTH, useStore } from "./store";
+import { childToward, coalescedStorage, FONT_SIZE, migrate, PREVIEW_WIDTH, rowHeight, resizedWidth, sanitize, SIDEBAR_WIDTH, useStore } from "./store";
 
 afterEach(() => vi.useRealTimers());
 
@@ -157,4 +157,34 @@ test("dragging a clamped pane keeps the stored preference unless shrunk", () => 
   expect(resizedWidth(400, 300, 20, PREVIEW_WIDTH)).toBe(400);
   expect(resizedWidth(400, 300, -20, PREVIEW_WIDTH)).toBe(280);
   expect(resizedWidth(300, 300, 50, PREVIEW_WIDTH)).toBe(350);
+});
+
+test("sanitize defaults density and text size for older storage and bounds bad values", () => {
+  const d = useStore.getState();
+  expect(sanitize({}, d)).toMatchObject({ density: "comfortable", fontSize: 13 });
+  expect(sanitize({ density: "tiny", fontSize: 99 }, d)).toMatchObject({ density: "comfortable", fontSize: FONT_SIZE.max });
+  expect(sanitize({ density: "compact", fontSize: 11.6 }, d)).toMatchObject({ density: "compact", fontSize: 12 });
+});
+
+test("row height follows density and scales with text size", () => {
+  expect(rowHeight("comfortable", 13)).toBe(28);
+  expect(rowHeight("compact", 13)).toBe(24);
+  expect(rowHeight("compact", 16)).toBe(30);
+});
+
+test("migrates the v1 recent list and the legacy search frecency into visits", () => {
+  localStorage.setItem("ponder-frecency", JSON.stringify({ "/a": { n: 2, at: 50 }, "/f.ts": { n: 1, at: 7 } }));
+  const s = migrate({ recent: ["/a", "/b"], pinned: ["/p"] }, 1, 100);
+  expect(s).toEqual({
+    pinned: ["/p"],
+    visits: { "/a": { count: 3, last: 100 }, "/b": { count: 1, last: 99 }, "/f.ts": { count: 1, last: 7, file: true } },
+  });
+  expect(localStorage.getItem("ponder-frecency")).toBeNull();
+});
+
+test("childToward finds the child on the way to a descendant", () => {
+  expect(childToward("/a", "/a/b/c")).toBe("/a/b");
+  expect(childToward("/", "/a/b")).toBe("/a");
+  expect(childToward("/a", "/a")).toBeUndefined();
+  expect(childToward("/a", "/ab/c")).toBeUndefined();
 });

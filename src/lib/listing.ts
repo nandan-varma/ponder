@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { api, type Entry, type GitInfo } from "./api";
 import { matchesFilters, parseQuery } from "./query";
 import { sortEntries } from "./format";
+import { dirname } from "./path";
 import { useActiveTab, useStore } from "./store";
 
 interface Listing {
@@ -104,10 +105,15 @@ async function load(path: string) {
     if (all !== prev.all || prev.error || prev.loading) {
       useListing.setState({ all, entries: all === prev.all ? prev.entries : visible(all), error: null, loading: false });
     }
-    // Drop selected paths that no longer exist (deleted or renamed elsewhere).
+    // Drop selected and cut paths here that no longer exist (deleted or renamed elsewhere).
     const names = new Set(all.map((e) => e.path));
-    const { selection, select } = useStore.getState();
+    const { selection, select, cut, set } = useStore.getState();
     if (selection.some((p) => !names.has(p))) select(selection.filter((p) => names.has(p)));
+    const gone = (p: string) => dirname(p) === path && !names.has(p);
+    if (cut?.some(gone)) {
+      const kept = cut.filter((p) => !gone(p));
+      set({ cut: kept.length ? kept : null });
+    }
   } catch (e) {
     if (useListing.getState().path === path) {
       useListing.setState({ all: [], entries: [], git: null, error: String(e), loading: false });
