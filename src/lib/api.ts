@@ -80,7 +80,6 @@ export const api = {
     return invoke<void>("search", { root, query, limit, onEvent: channel });
   },
   watch: (id: string, path: string) => invoke<void>("watch", { id, path }),
-  unwatch: (id: string) => invoke<void>("unwatch", { id }),
   /** Resolves to whether the panel is visible afterwards. */
   quickLook: (paths: string[], index: number, action: "toggle" | "update" | "close") =>
     invoke<boolean>("quick_look", { paths, index, action }),

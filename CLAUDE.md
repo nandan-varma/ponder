@@ -29,8 +29,6 @@ Agents: take a card, work only in the files your card names (plus minimal glue),
 
 ### Next
 - Merge the two frecency stores (`recents.ts` visits in the zustand store, `frecency.ts` in its own localStorage key) into one visit log that serves both Recents (folders) and search boost (any path).
-- Settings "Custom…" editor sets `editor` to "" until a name is typed; open-in-editor fails meanwhile. Validate or keep the last value.
-- `api.unwatch` / `unwatch` command are unused (single "main" watcher is replaced per folder).
 
 ### Roadmap (dropped for now)
 - ⌘K command palette (commands mode). Keep `commands.ts` as the single registry so it can return.

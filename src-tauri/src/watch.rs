@@ -27,7 +27,4 @@ impl Watchers {
         Ok(())
     }
 
-    pub fn unwatch(&self, id: &str) {
-        self.0.lock().expect("watchers lock").remove(id);
-    }
 }

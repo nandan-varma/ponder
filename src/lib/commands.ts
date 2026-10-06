@@ -224,7 +224,7 @@ export const commands: Command[] = [
   { id: "view.reload", title: "Reload", group: "View", shortcut: "mod+r", run: () => reload() },
 
   // Open
-  { id: "open.editor", title: "Open in Editor", group: "Open", shortcut: "mod+shift+o", run: () => openIn(st().editor)() },
+  { id: "open.editor", title: "Open in Editor", group: "Open", shortcut: "mod+shift+o", run: () => openIn(st().editor.trim() || "Visual Studio Code")() },
   { id: "open.vscode", title: "Open in VS Code", group: "Open", run: openIn("Visual Studio Code") },
   { id: "open.cursor", title: "Open in Cursor", group: "Open", run: openIn("Cursor") },
   { id: "open.zed", title: "Open in Zed", group: "Open", run: openIn("Zed") },
