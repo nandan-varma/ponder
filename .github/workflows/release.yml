@@ -1,20 +1,23 @@
 name: Release macOS
 
+# Started from master (`gh workflow run release.yml`), not by a tag push: master-scoped caches carry over
+# to the next release, while a tag's cache is unreadable by later tags. The tag comes from package.json.
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
   macos:
-    runs-on: macos-15
-    timeout-minutes: 90
+    if: github.ref == 'refs/heads/master'
+    runs-on: macos-26
+    # Builds take ~8 min. Apple's notary queue is never waited on here, so a slow queue can't bill this runner.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Verify signing secrets
@@ -37,16 +40,44 @@ jobs:
           node-version: '24'
           cache: npm
       - run: node scripts/check-release.mjs
+      - name: Pick the release tag
+        id: tag
+        run: |
+          tag="v$(jq -r .version package.json)"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "::error::$tag already exists; bump the version first."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        shell: bash
       - name: Install pinned Rust toolchain
         run: rustup toolchain install
-      # Restore master's Native checks cache; tag-scoped caches are unreadable by later tags.
+      # Release-profile artifacts for both architectures, separate from Native checks' debug cache.
       - uses: Swatinem/rust-cache@v2.9.2
         with:
           workspaces: src-tauri -> target
-          shared-key: macos
-          save-if: false
+          shared-key: release
       - run: npm ci --no-audit --no-fund
       - run: npm run check
+      - id: tauri
+        uses: tauri-apps/tauri-action@action-v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        # No API key here: tauri signs only. Notarizing the DMG below covers the app inside it.
+        with:
+          tagName: ${{ steps.tag.outputs.tag }}
+          commitish: ${{ github.sha }}
+          releaseName: Ponder ${{ steps.tag.outputs.tag }}
+          releaseBody: |
+            Ponder ${{ steps.tag.outputs.tag }} for macOS 13.3 or later.
+
+            A keyboard-first file manager with native Quick Look, smart search,
+            Git status, file previews, a terminal, and flexible file operations.
+          releaseDraft: true
+          prerelease: false
+          args: --target universal-apple-darwin
       - name: Prepare notarization key
         env:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
@@ -56,34 +87,21 @@ jobs:
           printf '%s' "$APPLE_API_KEY_P8" > "$key_path"
           chmod 600 "$key_path"
           echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
-      - id: tauri
-        uses: tauri-apps/tauri-action@action-v1.0.0
+      - name: Submit the DMG for notarization
+        timeout-minutes: 10
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Ponder ${{ github.ref_name }}
-          releaseBody: |
-            Ponder ${{ github.ref_name }} for macOS 13.3 or later.
-
-            A keyboard-first file manager with native Quick Look, smart search,
-            Git status, file previews, a terminal, and flexible file operations.
-          releaseDraft: true
-          prerelease: false
-          args: --target universal-apple-darwin
-      - name: Notarize and staple the DMG
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           ARTIFACT_PATHS: ${{ steps.tauri.outputs.artifactPaths }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        # Submit without --wait: Apple's queue can take minutes or hours. Staple workflow finishes the release.
         run: |
           dmg=$(jq -r '.[] | select(endswith(".dmg"))' <<<"$ARTIFACT_PATHS")
-          xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait
-          xcrun stapler staple "$dmg"
-          gh release upload "$GITHUB_REF_NAME" "$dmg" --clobber
+          id=$(xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --output-format json | jq -r .id)
+          [ -n "$id" ] && [ "$id" != null ]
+          {
+            echo "### Notarization submitted"
+            echo "Submission \`$id\` for \`$(basename "$dmg")\`."
+            echo "When Apple accepts it, run **Staple release** for \`$TAG\` (\`gh workflow run staple.yml -f tag=$TAG\`), then publish the draft."
+          } >> "$GITHUB_STEP_SUMMARY"
         shell: bash

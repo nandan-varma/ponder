@@ -5,12 +5,12 @@ Developer-focused file manager for macOS. Tauri 2 + React 19 + TypeScript + Tail
 ## Commands
 - `npm run tauri dev` — run the app (Vite on :1420)
 - `npm run check` — tsc, vitest, vite build, cargo fmt/clippy (-D warnings)/test. Must pass before committing.
-- `npm run release:check` — verifies package, Tauri, Cargo, and optional `GITHUB_REF_NAME` versions match, and that the release notes state the minimum macOS.
+- `npm run release:check` — verifies package, Tauri, and Cargo versions match, and that the release notes state the minimum macOS.
 
 ## GitHub
 - `.github/workflows/ci.yml` runs frontend checks on Linux for frontend changes.
 - `.github/workflows/native.yml` runs Rust checks on macOS for native PRs, pushes to master, or manually.
-- `.github/workflows/release.yml` checks a version tag and builds a signed, notarized universal macOS app into a draft GitHub release. Signing requires the five secrets documented in `README.md`.
+- `.github/workflows/release.yml` (manual, on master: `gh workflow run release.yml`) tags `v<version>` and builds a signed universal macOS app into a draft GitHub release and submits the DMG for notarization without waiting. `.github/workflows/staple.yml` (manual, tag input) staples the accepted DMG; publish the draft after it. Signing requires the five secrets documented in `README.md`.
 - Dependabot groups monthly npm, Cargo, and Actions updates.
 
 ## Layout
