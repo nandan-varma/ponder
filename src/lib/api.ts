@@ -129,7 +129,7 @@ export const api = {
   /** Native warning alert with a destructive `action` button. */
   confirm: (message: string, info: string, action: string) => invoke<boolean>("confirm", { message, info, action }),
   /** Streams results to `onEvent`; starting another search cancels this one. */
-  search: (root: string, query: string, filters: Filters, onEvent: (e: SearchEvent) => void, limit = 60) => {
+  search: (root: string, query: string, filters: Filters & { hidden?: boolean }, onEvent: (e: SearchEvent) => void, limit = 60) => {
     const channel = new Channel<SearchEvent>();
     channel.onmessage = onEvent;
     return invoke<void>("search", { root, query, filters, limit, onEvent: channel });

@@ -134,7 +134,7 @@ async fn transfer(
 ) -> Result<fs::Transferred> {
     let cancelled = Arc::new(AtomicBool::new(false));
     {
-        let mut state = transfers.0.lock().unwrap();
+        let mut state = transfers.0.lock().unwrap_or_else(PoisonError::into_inner);
         if state.queued.remove(&id) {
             cancelled.store(true, Ordering::Relaxed);
         }
@@ -155,7 +155,7 @@ async fn transfer(
         )
     })
     .await;
-    transfers.0.lock().unwrap().active.remove(&id);
+    transfers.0.lock().unwrap_or_else(PoisonError::into_inner).active.remove(&id);
     result
 }
 
@@ -170,7 +170,7 @@ struct TransferState {
 
 #[tauri::command]
 fn cancel_transfer(id: String, transfers: State<'_, Transfers>) {
-    let mut state = transfers.0.lock().unwrap();
+    let mut state = transfers.0.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(flag) = state.active.get(&id) {
         flag.store(true, Ordering::Relaxed);
     } else {

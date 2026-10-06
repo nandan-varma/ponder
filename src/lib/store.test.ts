@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { coalescedStorage, useStore } from "./store";
+import { coalescedStorage, sanitize, SIDEBAR_WIDTH, useStore } from "./store";
 
 afterEach(() => vi.useRealTimers());
 
@@ -89,4 +89,17 @@ describe("tabs", () => {
     go(5);
     expect(useStore.getState().tabs[0]!.path).toBe("/a");
   });
+});
+
+test("sanitize drops unknown columns and sort keys and clamps widths", () => {
+  const d = useStore.getState();
+  const s = sanitize(
+    { columns: ["size", "bogus", "size"], columnWidths: { size: 90, bogus: 1 }, sort: { key: "nope", asc: true }, sidebarWidth: 9999 } as unknown as Parameters<typeof sanitize>[0],
+    d,
+  );
+  expect(s.columns).toEqual(["size"]);
+  expect(s.columnWidths).toEqual({ size: 90 });
+  expect(s.sort).toEqual(d.sort);
+  expect(s.sidebarWidth).toBe(SIDEBAR_WIDTH.max);
+  expect(s.previewWidth).toBe(d.previewWidth);
 });

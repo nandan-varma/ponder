@@ -23,6 +23,7 @@ export function SearchField() {
   const set = useStore((s) => s.set);
   const home = useStore((s) => s.home);
   const root = useListing((s) => s.path);
+  const showHidden = useStore((s) => s.showHidden);
   const here = useListing((s) => s.entries.length);
   const input = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
@@ -52,7 +53,7 @@ export function SearchField() {
       let found: LineHit[] = [];
       setLines([]);
       api
-        .search(root, q, filters, (e) => {
+        .search(root, q, { ...filters, hidden: showHidden }, (e) => {
           if (!live) return;
           // Direct children already show in the narrowed listing.
           if (e.kind === "names") setNames(rankHits(e.hits.filter((h) => h.rel.includes("/")), useStore.getState().visits));
@@ -65,7 +66,7 @@ export function SearchField() {
       live = false;
       clearTimeout(t);
     };
-  }, [root, query]);
+  }, [root, query, showHidden]);
 
   const results: Result[] = [...names, ...lines.map((l) => ({ path: l.path, isDir: false }))];
 

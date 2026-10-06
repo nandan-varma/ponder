@@ -4,7 +4,7 @@ import { useState } from "react";
 import { COLUMNS, COLUMN_IDS, DEFAULT_COLUMNS, toggleColumn } from "../lib/columns";
 import type { SortKey } from "../lib/format";
 import { basename } from "../lib/path";
-import { useStore, type SectionId } from "../lib/store";
+import { PREVIEW_WIDTH, SIDEBAR_WIDTH, useStore, type SectionId } from "../lib/store";
 import { SECTIONS } from "./Sidebar";
 import { api } from "../lib/api";
 import { attempt } from "../lib/toast";
@@ -80,7 +80,7 @@ function Body({ close }: { close: () => void }) {
             <Switch checked={s.previewOpen} onChange={(previewOpen) => s.set({ previewOpen })} />
           </Row>
           <Row label="Preview pane width">
-            <Range value={s.previewWidth} min={240} max={640} step={10} onChange={(previewWidth) => s.set({ previewWidth })} format={(v) => `${v}px`} />
+            <Range value={s.previewWidth} min={PREVIEW_WIDTH.min} max={PREVIEW_WIDTH.max} step={10} onChange={(previewWidth) => s.set({ previewWidth })} format={(v) => `${v}px`} />
           </Row>
           <Row label="Sort by" hint="Applies to the current folder and future folders.">
             <select value={s.sort.key} onChange={(e) => s.set({ sort: { ...s.sort, key: e.target.value as SortKey } })} className={field}>
@@ -135,7 +135,7 @@ function Body({ close }: { close: () => void }) {
         <PageTitle title="Sidebar" description="Control what appears beside your files." />
         <Group title="Layout">
           <Row label="Sidebar width">
-            <Range value={s.sidebarWidth} min={160} max={400} step={10} onChange={(sidebarWidth) => s.set({ sidebarWidth })} format={(v) => `${v}px`} />
+            <Range value={s.sidebarWidth} min={SIDEBAR_WIDTH.min} max={SIDEBAR_WIDTH.max} step={10} onChange={(sidebarWidth) => s.set({ sidebarWidth })} format={(v) => `${v}px`} />
           </Row>
         </Group>
         <Group title="Sections">

@@ -22,6 +22,8 @@ const SKIP_DIRS: &[&str] = &["node_modules", "target", "__pycache__", "DerivedDa
 const CONTENT_MIN_CHARS: usize = 3;
 const CONTENT_MAX_FILES: usize = 20_000;
 const CONTENT_MAX_SIZE: u64 = 2 * 1024 * 1024;
+/// Total bytes a content search may read, so rare queries over big trees stay bounded.
+const CONTENT_MAX_BYTES: u64 = 512 * 1024 * 1024;
 const CONTENT_MAX_HITS: usize = 200;
 const HITS_PER_FILE: usize = 3;
 /// Content hits are batched over this interval to keep Channel messages few.
@@ -76,6 +78,9 @@ pub struct Filters {
     pub max_size: Option<u64>,
     pub min_age: Option<u64>,
     pub max_age: Option<u64>,
+    /// Walk dotfiles too, matching the folder listing's "show hidden".
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 impl Filters {
@@ -94,8 +99,8 @@ impl Filters {
 }
 
 /// Search state: a generation counter so stale searches abort, and the last walked index.
-/// Root, build time and entries of the last walk.
-type Index = (PathBuf, Instant, Arc<Vec<Item>>);
+/// Root, whether hidden entries were walked, build time and entries of the last walk.
+type Index = (PathBuf, bool, Instant, Arc<Vec<Item>>);
 
 #[derive(Default)]
 pub struct Search {
@@ -110,10 +115,10 @@ impl Search {
     fn is_current(&self, g: u64) -> bool {
         self.generation.load(Ordering::SeqCst) == g
     }
-    fn cached(&self, root: &Path) -> Option<Arc<Vec<Item>>> {
+    fn cached(&self, root: &Path, hidden: bool) -> Option<Arc<Vec<Item>>> {
         let mut guard = self.index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let (r, at, items) = guard.as_ref()?;
-        if r == root && at.elapsed() < INDEX_TTL {
+        let (r, h, at, items) = guard.as_ref()?;
+        if r == root && *h == hidden && at.elapsed() < INDEX_TTL {
             return Some(items.clone());
         }
         // A stale index of up to MAX_WALK paths is tens of MB; don't keep it until the next walk ends.
@@ -184,7 +189,7 @@ pub fn run(
 ) {
     let mut scorer = Scorer::new(query, filters);
     let mut scored = Vec::new();
-    let items = match search.cached(root) {
+    let items = match search.cached(root, filters.hidden) {
         Some(items) => {
             scored.extend(items.iter().enumerate().filter_map(|(i, it)| Some((scorer.score(it)?, i))));
             items
@@ -192,7 +197,7 @@ pub fn run(
         None => {
             // Directory reads are spread over cores; this thread scores and streams as items arrive.
             let walker = WalkBuilder::new(root)
-                .hidden(true)
+                .hidden(!filters.hidden)
                 .git_ignore(true)
                 .filter_entry(|e| {
                     let name = e.file_name().to_string_lossy();
@@ -226,7 +231,7 @@ pub fn run(
             let Some(items) = walked else { return };
             let items = Arc::new(items);
             *search.index.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
-                Some((root.to_path_buf(), Instant::now(), items.clone()));
+                Some((root.to_path_buf(), filters.hidden, Instant::now(), items.clone()));
             items
         }
     };
@@ -290,6 +295,8 @@ fn content(
         items.iter().filter(|i| !i.is_dir && i.size > 0 && i.size <= CONTENT_MAX_SIZE && filters.accepts(i)).collect();
     files.sort_by_key(|i| -i.prior);
     files.truncate(CONTENT_MAX_FILES);
+    let mut budget = CONTENT_MAX_BYTES;
+    files.retain(|i| budget.checked_sub(i.size).map(|b| budget = b).is_some());
 
     // Workers claim files in priority order and send each file's hits; this thread batches and emits.
     let (next, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
@@ -366,6 +373,17 @@ mod tests {
             true
         });
         out
+    }
+
+    #[test]
+    fn hidden_entries_follow_the_filter() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir(d.path().join(".cfg")).unwrap();
+        fs::write(d.path().join(".cfg/app.toml"), "").unwrap();
+        let s = Search::default();
+        assert!(names(&collect(d.path(), "app", &s)).is_empty());
+        let shown = Filters { hidden: true, ..Filters::default() };
+        assert_eq!(names(&collect_filtered(d.path(), "app", &shown, &s)), [".cfg/app.toml"]);
     }
 
     fn names(events: &[Event]) -> Vec<String> {

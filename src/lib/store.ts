@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist, type PersistStorage } from "zustand/middleware";
-import { DEFAULT_COLUMNS, type ColumnId } from "./columns";
-import type { Sort } from "./format";
+import { COLUMNS, DEFAULT_COLUMNS, type ColumnId } from "./columns";
+import type { Sort, SortKey } from "./format";
 import { mergeLegacyFrecency, recordVisit, type Visits } from "./visits";
 
 export interface Tab {
@@ -128,6 +128,27 @@ export const childToward = (dir: string, p: string) => {
   return prefix + p.slice(prefix.length).split("/")[0];
 };
 const MAX_CLOSED = 20;
+/** Shared by the resize handles and Settings sliders. */
+export const SIDEBAR_WIDTH = { min: 170, max: 400 };
+export const PREVIEW_WIDTH = { min: 240, max: 720 };
+const SORT_KEYS: SortKey[] = ["name", "modified", "created", "size", "kind", "ext"];
+const clamp = (v: unknown, { min, max }: { min: number; max: number }, fallback: number) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+
+/** Drops persisted values that no longer fit the current shape, so stale storage degrades instead of crashing. */
+export function sanitize(p: Partial<State>, d: State): Partial<State> {
+  const columns = Array.isArray(p.columns) ? p.columns.filter((c): c is ColumnId => c in COLUMNS) : d.columns;
+  const widths = Object.entries(p.columnWidths ?? {}).filter(([k, v]) => k in COLUMNS && typeof v === "number");
+  const sort = p.sort && SORT_KEYS.includes(p.sort.key) ? { key: p.sort.key, asc: !!p.sort.asc } : d.sort;
+  return {
+    ...p,
+    columns: [...new Set(columns)],
+    columnWidths: Object.fromEntries(widths),
+    sort,
+    sidebarWidth: clamp(p.sidebarWidth, SIDEBAR_WIDTH, d.sidebarWidth),
+    previewWidth: clamp(p.previewWidth, PREVIEW_WIDTH, d.previewWidth),
+  };
+}
 const uid = () => crypto.randomUUID();
 const newTab = (path: string): Tab => ({ id: uid(), path, back: [], forward: [] });
 
@@ -303,6 +324,7 @@ export const useStore = create<State & Actions>()(
         if (version < 3) s = { ...s, visits: mergeLegacyFrecency(s.visits ?? {}) };
         return s as never;
       },
+      merge: (persisted, current) => ({ ...current, ...sanitize((persisted ?? {}) as Partial<State>, current) }),
       partialize: ({ tabs, activeId, showHidden, sort, previewOpen, sidebarWidth, pinned, visits, ...s }) => ({
         tabs: tabs.map((t) => ({ ...t, back: [], forward: [] })),
         activeId,
