@@ -134,6 +134,7 @@ export const api = {
     channel.onmessage = onEvent;
     return invoke<void>("search", { root, query, filters, limit, onEvent: channel });
   },
+  cancelSearch: () => invoke<void>("cancel_search"),
   watch: (path: string) => invoke<void>("watch", { path }),
   /** Resolves to whether the panel is visible afterwards. */
   quickLook: (paths: string[], frames: ({ x: number; y: number; width: number; height: number } | null)[], index: number, action: "toggle" | "update" | "close") =>

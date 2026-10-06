@@ -264,6 +264,12 @@ async fn search(
     .await
 }
 
+/// The query was cleared: stop searching rather than finish an unwanted walk.
+#[tauri::command]
+fn cancel_search(search: State<search::Search>) {
+    search.cancel();
+}
+
 #[tauri::command]
 fn watch(app: AppHandle, watcher: State<watch::Watcher>, path: String) -> Result<()> {
     watcher.watch(app, Path::new(&path))
@@ -515,6 +521,7 @@ pub fn run() {
             git_discard,
             git_remote_url,
             search,
+            cancel_search,
             watch,
             #[cfg(target_os = "macos")]
             quick_look,

@@ -43,7 +43,7 @@ export function SearchField() {
 
   useEffect(() => {
     setActive(-1);
-    if (!q && !filtered) return setNames([]), setLines([]), setBusy(false);
+    if (!q && !filtered) return void api.cancelSearch().catch(() => {}), setNames([]), setLines([]), setBusy(false);
     let live = true;
     setBusy(true);
     setNames([]);
