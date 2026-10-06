@@ -7,6 +7,7 @@ import { spawn, type IPty } from "tauri-pty";
 import { useListing } from "../lib/listing";
 import { tildify } from "../lib/path";
 import { useStore } from "../lib/store";
+import { toast } from "../lib/toast";
 
 // Transparent so the terminal sits on the same glass as the card.
 const LIGHT: ITheme = { background: "#00000000", foreground: "#23232a", cursor: "#2d7ff9", selectionBackground: "#2d7ff940" };
@@ -47,9 +48,16 @@ export function Terminal() {
       env: { TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "Ponder" },
     });
     pty.current = shell;
+    // Set on unmount: the killed shell's late output and exit must not touch
+    // the disposed xterm or close a panel that a remount has reopened.
+    let disposed = false;
     const decoder = new TextDecoder();
-    shell.onData((d) => term.write(typeof d === "string" ? d : decoder.decode(d, { stream: true })));
-    shell.onExit(() => useStore.getState().set({ terminalOpen: false }));
+    shell.onData((d) => !disposed && term.write(typeof d === "string" ? d : decoder.decode(d, { stream: true })));
+    shell.onExit(({ exitCode }) => {
+      if (disposed) return;
+      if (exitCode !== 0) toast(`Shell exited with code ${exitCode}`, "error");
+      useStore.getState().set({ terminalOpen: false });
+    });
     term.onData((d) => shell.write(d));
     term.onResize(({ cols, rows }) => shell.resize(cols, rows));
 
@@ -66,6 +74,7 @@ export function Terminal() {
     term.focus();
 
     return () => {
+      disposed = true;
       ro.disconnect();
       unsub();
       dark.removeEventListener("change", onScheme);

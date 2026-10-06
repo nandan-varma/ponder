@@ -21,6 +21,7 @@ export async function attempt<T>(fn: () => Promise<T>): Promise<T | undefined> {
   try {
     return await fn();
   } catch (e) {
+    console.error(e);
     toast(String(e), "error");
   }
 }

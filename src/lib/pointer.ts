@@ -1,14 +1,14 @@
 import type { MouseEvent } from "react";
 import type { Entry } from "./api";
 import { open } from "./commands";
-import { beginDrag } from "./dnd";
+import { startInternalDrag } from "./dnd";
 import { useListing } from "./listing";
 import { showContextMenu } from "./menu";
 import { useStore } from "./store";
 
 const DRAG_THRESHOLD = 4;
 
-/** Finder click semantics: ⌘ toggles, ⇧ extends a range, plain click selects; drag starts a native drag. */
+/** Click semantics: ⌘ toggles, ⇧ extends a range, plain click selects; dragging moves (⌥ copies). */
 export function itemMouseDown(e: MouseEvent, entry: Entry) {
   if (e.button !== 0) return;
   const { selection, anchor, select, renaming, set } = useStore.getState();
@@ -39,7 +39,7 @@ export function itemMouseDown(e: MouseEvent, entry: Entry) {
     dragging = true;
     cleanup();
     const paths = useStore.getState().selection;
-    void beginDrag(paths.length ? paths : [entry.path]);
+    startInternalDrag(paths.length ? paths : [entry.path], ev);
   };
   const up = () => {
     cleanup();

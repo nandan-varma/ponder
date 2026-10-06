@@ -28,10 +28,13 @@ export const menuAccelerator = (c: Pick<Command, "shortcut" | "alt">) =>
 type Item = MenuItemOptions | PredefinedMenuItemOptions | SubmenuOptions | IconMenuItemOptions;
 const sep: Item = { item: "Separator" };
 
+/**
+ * Context-menu item. No `id`: Tauri routes clicks by id, so reusing the menu
+ * bar's ids would make the two menus overwrite each other's handlers.
+ */
 function item(id: string, title?: string): Item {
   const c = command(id);
   return {
-    id,
     text: title ?? c.title,
     accelerator: accelerator(c.shortcut),
     enabled: c.enabled?.() ?? true,
@@ -75,6 +78,8 @@ export async function showContextMenu(onItem: boolean) {
       ];
   const menu = await Menu.new({ items });
   await menu.popup();
+  // popup() resolves once the menu is dismissed; any chosen action has been dispatched.
+  await menu.close();
 }
 
 /** "Open With" submenu for the first selected item, default app first. */

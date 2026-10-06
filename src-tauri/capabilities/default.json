@@ -8,6 +8,7 @@
     "core:window:allow-start-dragging",
     "core:window:allow-set-theme",
     "opener:default",
+    "clipboard-manager:allow-write-text",
     { "identifier": "opener:allow-open-path", "allow": [{ "path": "**" }] },
     "opener:allow-reveal-item-in-dir",
     "pty:default",

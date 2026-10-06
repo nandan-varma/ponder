@@ -1,4 +1,5 @@
 import { downloadDir, desktopDir } from "@tauri-apps/api/path";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, isDir, type Entry } from "./api";
@@ -203,7 +204,7 @@ export const commands: Command[] = [
     shortcut: "alt+mod+c",
     run: async () => {
       const paths = selected().length ? selected() : [cwd()];
-      await navigator.clipboard.writeText(paths.join("\n"));
+      await writeText(paths.join("\n"));
       toast(paths.length === 1 ? `Copied ${paths[0]}` : `Copied ${paths.length} paths`);
     },
   },

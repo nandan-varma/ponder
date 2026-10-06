@@ -13,7 +13,8 @@ import { StatusBar } from "./components/StatusBar";
 import { Terminal } from "./components/Terminal";
 import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
-import { listenForDrops } from "./lib/dnd";
+import { listenForExternalDrops, useDropTarget } from "./lib/dnd";
+import { DragGhost } from "./components/DragGhost";
 import { useKeyboard } from "./lib/keyboard";
 import { useDirectorySync, useListing } from "./lib/listing";
 import { installMenuBar } from "./lib/menu";
@@ -24,12 +25,12 @@ export default function App() {
   const previewOpen = useStore((s) => s.previewOpen);
   const terminalOpen = useStore((s) => s.terminalOpen);
   const [focused, setFocused] = useState(true);
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const dropTarget = useDropTarget();
 
   useEffect(() => {
     void homeDir().then((h) => useStore.getState().init(h));
     const unFocus = getCurrentWindow().onFocusChanged(({ payload }) => setFocused(payload));
-    const unDrop = listenForDrops(setDropTarget);
+    const unDrop = listenForExternalDrops();
     const unMenu = installMenuBar();
     return () => {
       void unMenu.then((f) => f());
@@ -63,6 +64,7 @@ export default function App() {
         </main>
       </div>
       <Settings />
+      <DragGhost />
       <Toasts />
     </div>
   );
