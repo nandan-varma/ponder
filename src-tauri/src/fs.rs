@@ -80,9 +80,23 @@ pub fn entry(path: &Path) -> Result<Entry> {
     })
 }
 
+/// Below this many entries a single thread beats the cost of spawning more.
+const PARALLEL_MIN: usize = 2_048;
+
 pub fn list_dir(path: &Path) -> Result<Vec<Entry>> {
+    let paths: Vec<PathBuf> = fs::read_dir(path)?.filter_map(|e| e.ok().map(|e| e.path())).collect();
     // Entries that vanish or deny access mid-listing are skipped, not fatal.
-    Ok(fs::read_dir(path)?.filter_map(|e| e.ok().and_then(|e| entry(&e.path()).ok())).collect())
+    let stat = |chunk: &[PathBuf]| chunk.iter().filter_map(|p| entry(p).ok()).collect::<Vec<_>>();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(paths.len() / PARALLEL_MIN);
+    if threads <= 1 {
+        return Ok(stat(&paths));
+    }
+    // stat() is a syscall per entry; spreading it over cores cuts large folders' load time.
+    let chunks = paths.chunks(paths.len().div_ceil(threads));
+    Ok(std::thread::scope(|s| {
+        let handles: Vec<_> = chunks.map(|c| s.spawn(move || stat(c))).collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    }))
 }
 
 /// Returns `dir/name`, or `dir/stem N.ext` when that already exists — Finder's naming.
@@ -326,5 +340,15 @@ mod tests {
         l.sort_by(|a, b| a.name.cmp(&b.name));
         assert!(l[0].hidden && l[0].kind == Kind::File);
         assert!(!l[1].hidden && l[1].kind == Kind::Dir);
+    }
+
+    #[test]
+    fn list_dir_parallel_returns_every_entry() {
+        let d = tempfile::tempdir().unwrap();
+        let n = PARALLEL_MIN * 3 + 7;
+        for i in 0..n {
+            fs::write(d.path().join(i.to_string()), "").unwrap();
+        }
+        assert_eq!(list_dir(d.path()).unwrap().len(), n);
     }
 }
