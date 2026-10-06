@@ -23,6 +23,11 @@ export interface GitInfo {
   root: string;
   branch: string | null;
   status: Record<string, GitStatus>;
+  /** Changed files in the whole repository. */
+  dirty: number;
+  /** Commits ahead of / behind upstream; null without one. */
+  ahead: number | null;
+  behind: number | null;
 }
 
 export type GitStatus = "M" | "A" | "D" | "R" | "U" | "?";
