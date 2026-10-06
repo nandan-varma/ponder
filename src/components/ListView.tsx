@@ -110,8 +110,11 @@ function cellText(id: ColumnId, e: Entry) {
 
 let canvas: CanvasRenderingContext2D | null = null;
 function measure(s: string) {
-  canvas ??= document.createElement("canvas").getContext("2d")!;
-  canvas.font = `12px ${getComputedStyle(document.body).fontFamily}`;
+  if (!canvas) {
+    // Font set once: auto-fit measures every entry, and getComputedStyle per call adds up.
+    canvas = document.createElement("canvas").getContext("2d")!;
+    canvas.font = `12px ${getComputedStyle(document.body).fontFamily}`;
+  }
   return canvas.measureText(s).width;
 }
 
