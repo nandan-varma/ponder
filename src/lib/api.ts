@@ -60,6 +60,11 @@ export interface TextPreview {
   truncated: boolean;
 }
 
+export interface ArchiveListing {
+  entries: { name: string; size: number; isDir: boolean }[];
+  truncated: boolean;
+}
+
 export interface App {
   name: string;
   path: string;
@@ -82,6 +87,8 @@ export const api = {
   copy: (paths: string[], dest: string) => invoke<string[]>("copy", { paths, dest }),
   move: (paths: string[], dest: string) => invoke<string[]>("move_items", { paths, dest }),
   readText: (path: string, max = 256 * 1024) => invoke<TextPreview | null>("read_text", { path, max }),
+  readBytes: (path: string, max: number) => invoke<number[]>("read_bytes", { path, max }),
+  listArchive: (path: string) => invoke<ArchiveListing>("list_archive", { path }),
   gitInfo: (dir: string) => invoke<GitInfo | null>("git_info", { dir }),
   gitStage: (paths: string[]) => invoke<void>("git_stage", { paths }),
   gitUnstage: (paths: string[]) => invoke<void>("git_unstage", { paths }),
