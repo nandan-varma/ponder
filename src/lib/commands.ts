@@ -151,11 +151,11 @@ export const commands: Command[] = [
     shortcut: "mod+d",
     enabled: hasSelection,
     run: async () => {
-      const created = await attempt(() => api.copy(selected(), cwd()));
-      if (created) {
-        await reload();
-        st().select(created);
-      }
+      const dest = cwd();
+      const created = await attempt(() => api.copy(selected(), dest));
+      if (!created) return;
+      await reload();
+      if (cwd() === dest) st().select(created);
     },
   },
   {
