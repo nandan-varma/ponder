@@ -116,7 +116,7 @@ export function SearchField() {
     onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation(),
     onClick: () => reveal(results[i]!),
     className: clsx(
-      "flex h-8 w-full cursor-default items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] focus-visible:outline-2 focus-visible:outline-accent",
+      "flex h-8 w-full cursor-default items-center gap-2.5 rounded-lg px-2.5 text-left text-body focus-visible:outline-2 focus-visible:outline-accent",
       i === active ? "bg-accent-soft text-fg" : "text-muted",
     ),
   });
@@ -142,7 +142,7 @@ export function SearchField() {
           title="Filter with ext:ts, kind:image, size:>10mb, or modified:<7d"
           spellCheck={false}
           autoComplete="off"
-          className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
+          className="min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-faint"
         />
         {query ? (
           <button aria-label="Clear search" onKeyDown={(e) => e.stopPropagation()} onClick={() => set({ filter: "" })} className="text-faint hover:text-fg">
@@ -166,7 +166,7 @@ export function SearchField() {
           onMouseDown={(e) => e.preventDefault()}
           className="absolute top-full right-0 z-40 mt-1.5 flex max-h-[60vh] w-[min(560px,80vw)] flex-col overflow-hidden rounded-xl border border-stroke bg-popover shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-2xl [animation:rise_160ms_var(--ease-out)]"
         >
-          <div className="flex h-8 shrink-0 items-center gap-2 border-b border-stroke px-3 text-[11px] text-faint">
+          <div className="flex h-8 shrink-0 items-center gap-2 border-b border-stroke px-3 text-caption text-faint">
             <span className={clsx(active === -1 && "text-muted")}>
               {here} {here === 1 ? "match" : "matches"} in this folder
             </span>
@@ -190,7 +190,7 @@ export function SearchField() {
                 <FileIcon entry={{ path: l.path, name: basename(l.path), size: 0 }} size={16} />
                 <span className="w-44 shrink-0 truncate text-fg" title={l.rel}>
                   {basename(l.path)}
-                  <span className="ml-1 font-mono text-[11px] text-faint">:{l.line}</span>
+                  <span className="ml-1 font-mono text-caption text-faint">:{l.line}</span>
                 </span>
                 <Snippet text={l.text} query={q} />
               </button>
@@ -206,7 +206,7 @@ export function SearchField() {
 }
 
 function Heading({ children }: { children: React.ReactNode }) {
-  return <div className="px-2.5 pt-2 pb-1 text-[11px] font-semibold text-faint">{children}</div>;
+  return <div className="px-2.5 pt-2 pb-1 text-caption font-semibold text-faint">{children}</div>;
 }
 
 /** Bolds the matched characters; the file name is emphasised over its directory. */
@@ -228,7 +228,7 @@ function Highlighted({ text, indices }: { text: string; indices: number[] }) {
 function Snippet({ text, query }: { text: string; query: string }) {
   const parts = text.split(new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "i"));
   return (
-    <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-faint">
+    <span className="min-w-0 flex-1 truncate font-mono text-caption text-faint">
       {parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded-sm bg-accent-soft px-px text-fg">{p}</mark> : p))}
     </span>
   );

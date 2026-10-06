@@ -123,7 +123,7 @@ function EntryPreview({ entry }: { entry: Entry }) {
       </div>
       <dl className="shrink-0 space-y-1.5 border-t border-stroke px-4 pt-3 pb-4 text-xs">
         <div className="mb-3 flex items-center gap-1">
-          <div className="min-w-0 flex-1 truncate text-[13px] font-semibold select-text" title={entry.name}>
+          <div className="min-w-0 flex-1 truncate text-body font-semibold select-text" title={entry.name}>
             {entry.name}
           </div>
           <IconButton label="Quick Look" shortcut="space" onClick={() => run("file.quicklook")}>
@@ -154,7 +154,7 @@ function Meta({ label, value, mono }: { label: string; value: string; mono?: boo
   return (
     <div className="flex gap-3">
       <dt className="w-16 shrink-0 text-faint">{label}</dt>
-      <dd className={`min-w-0 break-all text-muted select-text ${mono ? "font-mono text-[11px]" : ""}`}>{value}</dd>
+      <dd className={`min-w-0 break-all text-muted select-text ${mono ? "font-mono text-caption" : ""}`}>{value}</dd>
     </div>
   );
 }
@@ -175,7 +175,7 @@ function Centered({ children }: { children: React.ReactNode }) {
 /** A sticky strip above a preview: what it is on the left, actions on the right. */
 function Bar({ children, copy }: { children: React.ReactNode; copy?: string }) {
   return (
-    <div className="sticky top-0 z-10 flex h-7 items-center gap-2 border-b border-stroke bg-chrome px-3 text-[11px] text-faint backdrop-blur-xl">
+    <div className="sticky top-0 z-10 flex h-7 items-center gap-2 border-b border-stroke bg-chrome px-3 text-caption text-faint backdrop-blur-xl">
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {copy !== undefined && (
         <button
@@ -266,7 +266,7 @@ function Code({ text, name }: { text: TextPreview; name: string }) {
       </Bar>
       <div
         style={{ "--gutter": `${digits + 2}ch` } as React.CSSProperties}
-        className="px-3 py-2 font-mono text-[11px] leading-[1.6] select-text [&_code]:[counter-reset:line] [&_pre]:!bg-transparent [&_.line]:relative [&_.line]:block [&_.line]:min-h-[1.6em] [&_.line]:pl-[var(--gutter)] [&_.line]:break-words [&_.line]:whitespace-pre-wrap [&_.line]:before:absolute [&_.line]:before:left-0 [&_.line]:before:w-[calc(var(--gutter)-1ch)] [&_.line]:before:pr-[1ch] [&_.line]:before:text-right [&_.line]:before:text-faint [&_.line]:before:select-none [&_.line]:before:[content:counter(line)] [&_.line]:before:[counter-increment:line]"
+        className="px-3 py-2 font-mono text-caption leading-[1.6] select-text [&_code]:[counter-reset:line] [&_pre]:!bg-transparent [&_.line]:relative [&_.line]:block [&_.line]:min-h-[1.6em] [&_.line]:pl-[var(--gutter)] [&_.line]:break-words [&_.line]:whitespace-pre-wrap [&_.line]:before:absolute [&_.line]:before:left-0 [&_.line]:before:w-[calc(var(--gutter)-1ch)] [&_.line]:before:pr-[1ch] [&_.line]:before:text-right [&_.line]:before:text-faint [&_.line]:before:select-none [&_.line]:before:[content:counter(line)] [&_.line]:before:[counter-increment:line]"
       >
         {html ? (
           <div dangerouslySetInnerHTML={{ __html: html }} />
@@ -294,7 +294,7 @@ function Table({ text, sep }: { text: string; sep: string }) {
       <Bar copy={text}>
         {sep === "\t" ? "TSV" : "CSV"} · {head.length} columns · {rows.length === TABLE_ROWS ? `first ${TABLE_ROWS}` : rows.length} rows
       </Bar>
-      <table className="w-max min-w-full border-collapse text-[11px] select-text">
+      <table className="w-max min-w-full border-collapse text-caption select-text">
         <thead>
           <tr>
             {head.map((h, i) => (
@@ -333,7 +333,7 @@ function Hex({ entry }: { entry: Entry }) {
       <Bar>
         Binary · first {formatSize(bytes.length)}
       </Bar>
-      <div className="px-3 py-2 font-mono text-[10.5px] leading-[1.6] whitespace-pre select-text">
+      <div className="px-3 py-2 font-mono text-2xs leading-[1.6] whitespace-pre select-text">
         {hexRows(bytes).map((r) => (
           <div key={r.offset}>
             <span className="text-faint select-none">{r.offset}  </span>
@@ -390,7 +390,7 @@ function Archive({ entry }: { entry: Entry }) {
       <Bar>
         {list.truncated ? `first ${list.entries.length}` : files.length.toLocaleString()} files · {formatSize(total)} uncompressed
       </Bar>
-      <ul className="px-3 py-1.5 text-[11px]">
+      <ul className="px-3 py-1.5 text-caption">
         {list.entries.map((e) => (
           <li key={e.name} className="flex gap-2 py-px">
             <span className={`min-w-0 flex-1 truncate font-mono ${e.isDir ? "text-faint" : "text-muted"}`} title={e.name}>

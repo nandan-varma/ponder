@@ -24,7 +24,7 @@ function ConflictBody({ c }: { c: Conflict }) {
   return (
     <div className="flex flex-col gap-4 p-5">
       <div>
-        <h2 className="text-[13px] font-semibold">“{name}” already exists in “{basename(c.dest)}”</h2>
+        <h2 className="text-body font-semibold">“{name}” already exists in “{basename(c.dest)}”</h2>
         <p className="mt-1 text-xs text-muted">Replacing moves the existing item to the Trash. You can undo with ⌘Z.</p>
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -55,7 +55,7 @@ function Side({ title, entry }: { title: string; entry: Entry | null }) {
   return (
     <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-stroke bg-card px-3 py-2.5">
       {entry && <FileIcon entry={entry} size={28} />}
-      <div className="min-w-0 text-[11px] leading-4">
+      <div className="min-w-0 text-caption leading-4">
         <div className="text-faint">{title}</div>
         <div className="truncate text-muted tabular-nums">{entry ? (isDir(entry) ? "Folder" : formatSize(entry.size)) : "…"}</div>
         <div className="truncate text-muted tabular-nums">{entry ? formatDate(entry.modified) : ""}</div>

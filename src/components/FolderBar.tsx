@@ -36,7 +36,7 @@ export function FolderBar() {
       {git?.branch && (
         <span
           title={gitTitle(git, tildify(git.root, home))}
-          className="flex h-6 max-w-56 shrink-0 items-center gap-1 rounded-md bg-accent-soft px-2 font-mono text-[11px] text-fg"
+          className="flex h-6 max-w-56 shrink-0 items-center gap-1 rounded-md bg-accent-soft px-2 font-mono text-caption text-fg"
         >
           <GitBranch size={11} className="shrink-0 text-accent" />
           <span className="truncate">{git.branch}</span>
@@ -113,7 +113,7 @@ function PathBar({ path, home }: { path: string; home: string }) {
               }}
               className={clsx(
                 "truncate rounded-md px-1.5 py-0.5 transition-colors hover:bg-hover",
-                last ? "text-[13px] font-semibold text-fg" : "text-[13px] text-muted hover:text-fg",
+                last ? "text-body font-semibold text-fg" : "text-body text-muted hover:text-fg",
               )}
             >
               {p === home ? "~" : basename(p)}

@@ -130,7 +130,7 @@ function Notice({ icon, title, detail, children }: { icon?: React.ReactNode; tit
     <div className="grid h-full flex-1 place-items-center p-8 text-center [animation:fade_200ms_ease-out]">
       <div className="flex max-w-sm flex-col items-center gap-2 text-xs text-muted">
         {icon && <span className="mb-1 text-faint">{icon}</span>}
-        <div className="text-[13px] font-medium text-fg">{title}</div>
+        <div className="text-body font-medium text-fg">{title}</div>
         <div>{detail}</div>
         {children}
       </div>

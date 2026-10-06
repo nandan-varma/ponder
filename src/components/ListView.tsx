@@ -132,13 +132,13 @@ function cellText(id: ColumnId, e: Entry) {
 }
 
 let canvas: CanvasRenderingContext2D | null = null;
-function measure(s: string) {
-  if (!canvas) {
-    // Font set once: auto-fit measures every entry, and getComputedStyle per call adds up.
-    canvas = document.createElement("canvas").getContext("2d")!;
-    canvas.font = `12px ${getComputedStyle(document.body).fontFamily}`;
-  }
-  return canvas.measureText(s).width;
+/** Sets the cells' font (text-xs at the current text size) once per auto-fit, not per measured entry. */
+function measurer() {
+  canvas ??= document.createElement("canvas").getContext("2d")!;
+  const scale = Number(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1;
+  canvas.font = `${12 * scale}px ${getComputedStyle(document.body).fontFamily}`;
+  const ctx = canvas;
+  return (s: string) => ctx.measureText(s).width;
 }
 
 function showColumnMenu(e: React.MouseEvent) {
@@ -172,7 +172,7 @@ function Header({ cols, template, scrolled }: { cols: ColumnId[]; template: stri
       style={{ gridTemplateColumns: template }}
       onContextMenu={showColumnMenu}
       className={clsx(
-        "grid h-8 shrink-0 items-center border-b px-2 text-[11px] text-faint transition-colors",
+        "grid h-8 shrink-0 items-center border-b px-2 text-caption text-faint transition-colors",
         scrolled ? "border-stroke shadow-[0_1px_0_var(--glass-edge)]" : "border-transparent",
       )}
     >
@@ -249,7 +249,7 @@ function ResizeHandle({ id }: { id: ColumnId }) {
   const onDoubleClick = () => {
     const entries = useListing.getState().entries;
     const { columnWidths, set } = useStore.getState();
-    set({ columnWidths: { ...columnWidths, [id]: fitWidth(id, entries.map((e) => cellText(id, e)), measure) } });
+    set({ columnWidths: { ...columnWidths, [id]: fitWidth(id, entries.map((e) => cellText(id, e)), measurer()) } });
   };
   const width = useStore((s) => columnWidth(id, s.columnWidths));
   return (

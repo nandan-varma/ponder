@@ -15,7 +15,7 @@ export function GitBadge({ status, folder }: { status: GitStatus; folder: boolea
   return folder ? (
     <span title={`Contains ${s.title.toLowerCase()} files`} className="size-1.5 rounded-full" style={{ background: s.color }} />
   ) : (
-    <span title={s.title} className="font-mono text-[10px] font-semibold" style={{ color: s.color }}>
+    <span title={s.title} className="font-mono text-2xs font-semibold" style={{ color: s.color }}>
       {s.label}
     </span>
   );

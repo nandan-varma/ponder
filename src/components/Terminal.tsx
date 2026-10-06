@@ -128,7 +128,7 @@ export function Terminal() {
           trackMouse((ev) => setHeight(clampHeight(startH + startY - ev.clientY)));
         }}
       />
-      <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-[11px] text-muted">
+      <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-caption text-muted">
         <span className="font-medium text-fg">Terminal</span>
         <span className="truncate font-mono">{tildify(cwd, home)}</span>
         <div className="flex-1" />

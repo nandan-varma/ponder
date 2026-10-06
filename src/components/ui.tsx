@@ -49,7 +49,7 @@ export function IconButton({
 }
 
 export function Kbd({ shortcut, className }: { shortcut: string; className?: string }) {
-  return <kbd className={clsx("font-sans text-[11px] tracking-wide text-faint", className)}>{glyphs(shortcut)}</kbd>;
+  return <kbd className={clsx("font-sans text-caption tracking-wide text-faint", className)}>{glyphs(shortcut)}</kbd>;
 }
 
 /** Modal glass sheet: <dialog> traps focus and closes on esc. */

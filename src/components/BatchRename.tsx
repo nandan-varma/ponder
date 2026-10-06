@@ -61,7 +61,7 @@ function Body({ close }: { close: () => void }) {
   }
 
   return <div className="flex flex-col gap-4 p-5">
-    <div><h2 className="text-[13px] font-semibold">Rename {items.length} items</h2><p className="mt-1 text-xs text-muted">Changes apply to names before file extensions.</p></div>
+    <div><h2 className="text-body font-semibold">Rename {items.length} items</h2><p className="mt-1 text-xs text-muted">Changes apply to names before file extensions.</p></div>
     <div className="grid grid-cols-2 gap-3 text-xs">
       <label className="flex flex-col gap-1 text-muted">Find<input autoFocus value={find} onChange={(e) => setFind(e.target.value)} className="rounded-lg border border-stroke bg-card px-2 py-1.5 text-fg" /></label>
       <label className="flex flex-col gap-1 text-muted">Replace with<input value={replace} onChange={(e) => setReplace(e.target.value)} className="rounded-lg border border-stroke bg-card px-2 py-1.5 text-fg" /></label>
