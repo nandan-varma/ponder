@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist, type PersistStorage } from "zustand/middleware";
 import { DEFAULT_COLUMNS, type ColumnId } from "./columns";
 import type { Sort } from "./format";
 import { mergeLegacyFrecency, recordVisit, type Visits } from "./visits";
@@ -78,6 +78,33 @@ interface Actions {
   /** Records a visit; navigation records folders itself. */
   visit(path: string, file?: boolean): void;
 }
+
+/**
+ * JSON localStorage whose writes coalesce: selection, filter keystrokes and
+ * resize drags call `set` at input rate, and each write would serialize the
+ * whole persisted state (visits included) synchronously.
+ */
+export function coalescedStorage<S>(backing: () => Storage, delay = 250): PersistStorage<S> & { flush(): void } {
+  const json = createJSONStorage<S>(backing)!;
+  let pending: (() => unknown) | null = null;
+  const flush = () => {
+    const write = pending;
+    pending = null;
+    write?.();
+  };
+  return {
+    getItem: json.getItem,
+    setItem: (name, value) => {
+      if (!pending) setTimeout(flush, delay);
+      pending = () => json.setItem(name, value);
+    },
+    removeItem: json.removeItem,
+    flush,
+  };
+}
+
+const storage = coalescedStorage<unknown>(() => localStorage);
+window.addEventListener("pagehide", storage.flush);
 
 const uid = () => crypto.randomUUID();
 const newTab = (path: string): Tab => ({ id: uid(), path, back: [], forward: [] });
@@ -193,6 +220,7 @@ export const useStore = create<State & Actions>()(
     },
     {
       name: "ponder",
+      storage: storage as never,
       version: 3,
       migrate: (old, version) => {
         let s = old as { recent?: string[]; visits?: Visits };
