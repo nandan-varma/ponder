@@ -1,6 +1,6 @@
 [package]
 name = "ponder"
-version = "0.1.0"
+version = "0.0.1"
 description = "A fast, developer-focused file manager"
 authors = ["Nandan Varma"]
 edition = "2024"
