@@ -2,6 +2,7 @@ import type { MouseEvent } from "react";
 import { isDir, type Entry } from "./api";
 import { open } from "./commands";
 import { startInternalDrag } from "./dnd";
+import { rangeTo } from "./keyboard";
 import { useListing } from "./listing";
 import { showContextMenu } from "./menu";
 import { useStore } from "./store";
@@ -19,12 +20,9 @@ export function itemMouseDown(e: MouseEvent, entry: Entry) {
   if (e.metaKey) {
     return select(selected ? selection.filter((p) => p !== entry.path) : [...selection, entry.path], entry.path);
   }
-  if (e.shiftKey && anchor) {
-    const { entries } = useListing.getState();
-    const a = entries.findIndex((x) => x.path === anchor);
-    const b = entries.findIndex((x) => x.path === entry.path);
-    const [lo, hi] = a < b ? [a, b] : [b, a];
-    return select(entries.slice(lo, hi + 1).map((x) => x.path), anchor);
+  if (e.shiftKey) {
+    const range = rangeTo(useListing.getState().entries, anchor, entry.path);
+    return range ? select(range, anchor) : select([entry.path], entry.path);
   }
   if (e.detail === 2) return void open(entry);
 

@@ -1,5 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
+import type { Entry } from "./api";
 import { commands, quickLook, runFromMenu, runFromKey } from "./commands";
 import { matches } from "./keys";
 import { useListing } from "./listing";
@@ -16,12 +17,21 @@ function moveCursor(delta: number, extend: boolean) {
   const i = entries.findIndex((e) => e.path === cursor);
   const next = i < 0 ? (delta > 0 ? 0 : entries.length - 1) : Math.max(0, Math.min(entries.length - 1, i + delta));
   const target = entries[next]!.path;
-  if (!extend || !anchor) return select([target], target);
+  const range = extend ? rangeTo(entries, anchor, target) : null;
+  if (!range) return select([target], target);
+  select(range, anchor);
+}
+
+/**
+ * Paths from `anchor` to `target` in listing order, `target` last so further extension
+ * continues from it; null when the anchor isn't listed (filtered out, deleted, other folder).
+ */
+export function rangeTo(entries: Pick<Entry, "path">[], anchor: string | null, target: string) {
   const a = entries.findIndex((e) => e.path === anchor);
-  const [lo, hi] = a < next ? [a, next] : [next, a];
-  // Cursor last, so further extension continues from it.
-  const range = entries.slice(lo, hi + 1).map((e) => e.path).filter((p) => p !== target);
-  select([...range, target], anchor);
+  const b = entries.findIndex((e) => e.path === target);
+  if (a < 0 || b < 0) return null;
+  const [lo, hi] = a < b ? [a, b] : [b, a];
+  return [...entries.slice(lo, hi + 1).map((e) => e.path).filter((p) => p !== target), target];
 }
 
 function jumpTo(edge: "start" | "end") {
