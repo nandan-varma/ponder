@@ -12,8 +12,8 @@ import {
   type SubmenuOptions,
 } from "@tauri-apps/api/menu";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { api, iconUrl } from "./api";
-import { command, commands, run, runFromMenu, type Command } from "./commands";
+import { api, iconUrl, type Tag } from "./api";
+import { command, commands, run, runFromMenu, toggleTag, type Command } from "./commands";
 import { blockedInSettings, isEditable, modalOpen } from "./keyboard";
 import { useListing } from "./listing";
 import { useStore } from "./store";
@@ -61,6 +61,8 @@ export async function showContextMenu(onItem: boolean) {
         ...(await openWith()),
         item("file.share"),
         sep,
+        ...(command("file.putBack").enabled!() ? [item("file.putBack")] : []),
+        item("file.info"),
         item("file.rename"),
         ...(command("file.batchRename").enabled!() ? [item("file.batchRename")] : []),
         item("file.duplicate"),
@@ -72,6 +74,7 @@ export async function showContextMenu(onItem: boolean) {
         item("edit.cut"),
         item("edit.copyPath"),
         item("edit.copyName"),
+        ...(await tagItems()),
         ...gitItems(),
       ]
     : [
@@ -86,9 +89,26 @@ export async function showContextMenu(onItem: boolean) {
         item("view.terminal", "Toggle Built-in Terminal"),
         sep,
         item("view.hidden"),
+        ...(useListing.getState().path === `${useStore.getState().home}/.Trash` ? [sep, item("file.emptyTrash")] : []),
         ...gitItems(),
       ];
   await popupMenu(items);
+}
+
+let labels: Promise<Tag[]> | undefined;
+
+/** Tags submenu: Finder's standard tags plus any others on the selection, checked when all selected items have them. */
+async function tagItems(): Promise<Item[]> {
+  labels ??= api.tagLabels().catch(() => []);
+  const sel = new Set(useStore.getState().selection);
+  const entries = useListing.getState().entries.filter((e) => sel.has(e.path));
+  const names = [...(await labels).map((t) => t.name), ...entries.flatMap((e) => e.tags?.map((t) => t.name) ?? [])];
+  const items: Item[] = [...new Set(names)].map((name) => ({
+    text: name,
+    checked: entries.length > 0 && entries.every((e) => e.tags?.some((t) => t.name === name)),
+    action: () => void toggleTag(name),
+  }));
+  return items.length ? [sep, { text: "Tags", items }] : [];
 }
 
 /** Git submenu, only inside a repository. */

@@ -14,6 +14,7 @@ import { backgroundContextMenu, backgroundMouseDown, itemContextMenu, itemMouseD
 import { rowHeight, useStore } from "../lib/store";
 import { FileIcon } from "./FileIcon";
 import { GitBadge } from "./GitBadge";
+import { TagDots } from "./TagDots";
 import { RenameInput } from "./RenameInput";
 import { Splitter, useFollowCursor, useSortSensors } from "./ui";
 
@@ -342,6 +343,7 @@ const Row = memo(function Row({
             {ext && <span className="text-faint">{ext}</span>}
           </span>
         )}
+        {!renaming && <TagDots tags={entry.tags} />}
         {git && !renaming && !cols.includes("git") && (
           <span className="ml-auto flex shrink-0 items-center pr-2">
             <GitBadge status={git} folder={folder} />

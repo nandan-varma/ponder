@@ -58,7 +58,8 @@
     "longDescription": "Ponder is a keyboard-first file manager for developers: fuzzy search, git status, Quick Look, a built-in terminal and native macOS integration.",
     "copyright": "\u00a9 2026 Nandan Varma",
     "macOS": {
-      "minimumSystemVersion": "13.3"
+      "minimumSystemVersion": "13.3",
+      "entitlements": "Entitlements.plist"
     }
   }
 }

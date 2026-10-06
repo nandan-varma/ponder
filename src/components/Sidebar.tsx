@@ -2,7 +2,7 @@ import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import clsx from "clsx";
-import { AppWindow, Eject, ChevronRight, Code2, Download, FileText, Folder, HardDrive, House, Monitor, Pin, Settings2, type LucideIcon } from "lucide-react";
+import { AppWindow, Eject, ChevronRight, Code2, Download, FileText, Folder, HardDrive, House, Monitor, Pin, Settings2, Trash2, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { popupMenu, type Item as MenuEntry } from "../lib/menu";
@@ -23,6 +23,7 @@ const ICONS: Record<string, LucideIcon> = {
   code: Code2,
   applications: AppWindow,
   drive: HardDrive,
+  trash: Trash2,
 };
 
 /** Recent goes last so its changes never push other sections around. */

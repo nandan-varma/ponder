@@ -62,7 +62,10 @@ export function coalesced<T>(fn: (key: string) => Promise<T>) {
 const reloadPath = coalesced((path) => load(path));
 export const reload = (path = useListing.getState().path) => reloadPath(path);
 
-const sameEntry = (a: Entry, b: Entry) => (Object.keys(a) as (keyof Entry)[]).every((k) => a[k] === b[k]);
+const sameEntry = (a: Entry, b: Entry) =>
+  (Object.keys({ ...a, ...b }) as (keyof Entry)[]).every((k) =>
+    k === "tags" ? JSON.stringify(a.tags) === JSON.stringify(b.tags) : a[k] === b[k],
+  );
 
 /** Reuses unchanged entries from the previous listing so memoized rows skip re-rendering. */
 export function reuseEntries(prev: Entry[], next: Entry[]): Entry[] {

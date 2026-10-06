@@ -6,6 +6,7 @@ mod macos;
 mod preview;
 mod rank;
 mod search;
+mod tags;
 mod watch;
 
 use std::collections::{HashMap, HashSet};
@@ -194,6 +195,34 @@ async fn compress(paths: Vec<String>, parent: String) -> Result<String> {
 #[tauri::command]
 async fn extract(path: String) -> Result<String> {
     blocking(move || archive::extract(Path::new(&path)).map(|p| p.to_string_lossy().into_owned())).await
+}
+
+#[tauri::command]
+fn tag_labels() -> Vec<tags::Tag> {
+    tags::standard()
+}
+
+#[tauri::command]
+async fn set_tag(paths: Vec<String>, name: String, on: bool) -> Result<()> {
+    blocking(move || tags::set(&self::paths(paths), &name, on)).await
+}
+
+/// Empties the Trash through Finder, which handles every volume's Trash and locked items.
+#[tauri::command]
+async fn empty_trash() -> Result<()> {
+    blocking(|| macos::finder("empty trash", &[])).await
+}
+
+/// Opens Finder's Get Info window for each item.
+#[tauri::command]
+async fn get_info(paths: Vec<String>) -> Result<()> {
+    blocking(move || {
+        macos::finder(
+            "activate\nrepeat with p in argv\nopen information window of (POSIX file p as alias)\nend repeat",
+            &paths,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -469,6 +498,10 @@ pub fn run() {
             compress,
             extract,
             git_info,
+            tag_labels,
+            set_tag,
+            empty_trash,
+            get_info,
             git_stage,
             git_unstage,
             git_discard,

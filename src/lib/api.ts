@@ -13,6 +13,14 @@ export interface Entry {
   modified: number;
   created: number;
   hidden: boolean;
+  /** Finder tags; absent when untagged. */
+  tags?: Tag[];
+}
+
+export interface Tag {
+  name: string;
+  /** Finder label color: 0 none, 1 gray, 2 green, 3 purple, 4 blue, 5 yellow, 6 red, 7 orange. */
+  color: number;
 }
 
 export interface Place {
@@ -121,6 +129,13 @@ export const api = {
   compress: (paths: string[], parent: string) => invoke<string>("compress", { paths, parent }),
   /** Extracts any archive libarchive reads (zip, tar, gz, xz, 7z…) into a folder beside it. */
   extract: (path: string) => invoke<string>("extract", { path }),
+  /** Finder's standard tags, localized, Gray … Orange. */
+  tagLabels: () => invoke<Tag[]>("tag_labels"),
+  setTag: (paths: string[], name: string, on: boolean) => invoke<void>("set_tag", { paths, name, on }),
+  /** Empties the Trash through Finder. */
+  emptyTrash: () => invoke<void>("empty_trash"),
+  /** Finder's Get Info window for each item. */
+  getInfo: (paths: string[]) => invoke<void>("get_info", { paths }),
   gitInfo: (dir: string) => invoke<GitInfo | null>("git_info", { dir }),
   gitStage: (paths: string[]) => invoke<void>("git_stage", { paths }),
   gitUnstage: (paths: string[]) => invoke<void>("git_unstage", { paths }),

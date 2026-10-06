@@ -36,3 +36,11 @@ describe("matchesFilters", () => {
     expect(matchesFilters(file("src", 0, 0, true), parseQuery("kind:file").filters)).toBe(false);
   });
 });
+
+it("filters by Finder tag, case-insensitively", () => {
+  const { filters, filtered } = parseQuery("tag:Red notes");
+  expect(filtered).toBe(true);
+  const base = { name: "a", path: "/a", kind: "file", targetKind: "file", size: 1, modified: 0, created: 0, hidden: false } as const;
+  expect(matchesFilters({ ...base, tags: [{ name: "red", color: 6 }] }, filters)).toBe(true);
+  expect(matchesFilters(base, filters)).toBe(false);
+});

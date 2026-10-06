@@ -53,6 +53,8 @@ interface State {
   onboardingComplete: boolean;
   /** The path bar is a text field (Go to Folder). */
   pathEditing: boolean;
+  /** Where items Ponder trashed came from, by their path in the Trash, for Put Back. */
+  trashOrigins: Record<string, string>;
   /** Recently closed tabs, newest last, for ⇧⌘T. Session only. */
   closedTabs: Tab[];
   /** Tiles per row in the grid view, so ↑/↓ move by a row. Session only. */
@@ -199,7 +201,7 @@ export const SETTINGS_KEYS = [
 /** Session state, kept in app storage. */
 const SESSION_KEYS = [
   "tabs", "activeId", "sidebarWidth", "previewWidth", "recentSearches", "visits", "columnWidths",
-  "collapsedSections", "placeOrder", "onboardingComplete",
+  "collapsedSections", "placeOrder", "onboardingComplete", "trashOrigins",
 ] as const satisfies readonly (keyof State)[];
 const PERSISTED = [...SETTINGS_KEYS, ...SESSION_KEYS];
 type Persisted = Pick<State, (typeof PERSISTED)[number]>;
@@ -301,6 +303,7 @@ export const useStore = create<State & Actions>()(
         visits: {},
         onboardingComplete: false,
         closedTabs: [],
+        trashOrigins: {},
         gridColumns: 1,
         pathEditing: false,
         appearance: "system",

@@ -13,6 +13,8 @@ export interface Filters {
   maxAge?: number;
   /** Walk dotfiles too; set from "show hidden", not parsed from the query. */
   hidden?: boolean;
+  /** Finder tag name, case-insensitive (`tag:red`). */
+  tag?: string;
   /** Grep file contents too (default); a setting, not parsed from the query. */
   contents?: boolean;
 }
@@ -77,6 +79,9 @@ function apply(f: Filters, word: string): boolean {
       f[s[1] === ">" ? "minSize" : "maxSize"] = Number(s[2]) * unit!;
       return true;
     }
+    case "tag":
+      f.tag = value;
+      return true;
     case "modified":
     case "mod": {
       const s = /^([<>])(\d+)(h|d|w|mo|y)$/i.exec(value);
@@ -96,6 +101,7 @@ export function matchesFilters(e: Entry, f: Filters, now = Date.now()): boolean 
   if (f.exts && (dir || !f.exts.includes(extname(e.name)))) return false;
   if (f.minSize !== undefined && (dir || e.size < f.minSize)) return false;
   if (f.maxSize !== undefined && (dir || e.size > f.maxSize)) return false;
+  if (f.tag && !e.tags?.some((t) => t.name.toLowerCase() === f.tag!.toLowerCase())) return false;
   const age = (now - e.modified) / 1000;
   if (f.minAge !== undefined && age < f.minAge) return false;
   if (f.maxAge !== undefined && age > f.maxAge) return false;

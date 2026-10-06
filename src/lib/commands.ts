@@ -96,6 +96,7 @@ export async function trashSelection() {
   const last = entries.findIndex((e) => e.path === paths.at(-1));
   const trashed = await attempt(() => api.trash(paths));
   if (!trashed) return;
+  rememberOrigins(paths.map((p, i) => [trashed[i]!, p]));
   record(paths.length === 1 ? `Trash of “${basename(paths[0]!)}”` : `Trash of ${paths.length} items`, {
     t: "trash",
     pairs: paths.map((p, i) => [p, trashed[i]!] as [string, string]).filter(([, t]) => t),
@@ -105,6 +106,41 @@ export async function trashSelection() {
   const rest = entries.filter((e) => !paths.includes(e.path));
   const next = rest[Math.min(last, rest.length - 1)];
   st().select(next ? [next.path] : []);
+}
+
+/** Keeps where trashed items came from so Put Back can return them, newest 500. */
+function rememberOrigins(pairs: [inTrash: string, original: string][]) {
+  const origins = Object.entries({ ...st().trashOrigins, ...Object.fromEntries(pairs.filter(([t]) => t)) });
+  st().set({ trashOrigins: Object.fromEntries(origins.slice(-500)) });
+}
+
+const trashDir = () => `${st().home}/.Trash`;
+const inTrash = () => cwd() === trashDir();
+const returnable = () => selected().filter((p) => st().trashOrigins[p]);
+
+async function putBack() {
+  const pairs = returnable().map((p) => [p, st().trashOrigins[p]!] as [string, string]);
+  if ((await attempt(() => api.relocate(pairs))) === undefined) return;
+  record(pairs.length === 1 ? `Put Back of “${basename(pairs[0]![1])}”` : `Put Back of ${pairs.length} items`, { t: "move", pairs });
+  const origins = { ...st().trashOrigins };
+  for (const [p] of pairs) delete origins[p];
+  st().set({ trashOrigins: origins });
+  toast(pairs.length === 1 ? `Put back “${basename(pairs[0]![1])}”` : `Put back ${pairs.length} items`);
+  await reload();
+}
+
+async function emptyTrash() {
+  const ok = await api.confirm("Empty the Trash?", "Items in the Trash are deleted immediately. This can't be undone.", "Empty Trash");
+  if (!ok || (await attempt(api.emptyTrash)) === undefined) return;
+  st().set({ trashOrigins: {} });
+  if (inTrash()) await reload();
+}
+
+/** Adds the tag to the selection, or removes it when every selected item already has it. */
+export async function toggleTag(name: string) {
+  const entries = selectedEntries();
+  const on = !entries.every((e) => e.tags?.some((t) => t.name === name));
+  if ((await attempt(() => api.setTag(entries.map((e) => e.path), name, on))) !== undefined) await reload();
 }
 
 /** Moves keyboard focus from the search field to the narrowed listing. */
@@ -289,6 +325,21 @@ export const commands: Command[] = [
     },
   },
   {
+    id: "file.info",
+    title: "Get Info",
+    group: "File",
+    shortcut: "mod+i",
+    run: () => attempt(() => api.getInfo(selected().length ? selected() : [cwd()])),
+  },
+  {
+    id: "file.putBack",
+    title: "Put Back",
+    group: "File",
+    enabled: () => inTrash() && returnable().length > 0,
+    run: putBack,
+  },
+  { id: "file.emptyTrash", title: "Empty Trash…", group: "File", shortcut: "shift+mod+backspace", run: emptyTrash },
+  {
     id: "file.trash",
     title: "Move to Trash",
     group: "File",
@@ -350,7 +401,7 @@ export const commands: Command[] = [
   { id: "view.list", title: "as List", group: "View", shortcut: "mod+1", run: () => st().set({ view: "list" }) },
   { id: "view.grid", title: "as Icons", group: "View", shortcut: "mod+2", run: () => st().set({ view: "grid" }) },
   { id: "view.hidden", title: "Toggle Hidden Files", group: "View", shortcut: "mod+shift+.", run: () => st().toggle("showHidden") },
-  { id: "view.preview", title: "Toggle Preview", group: "View", shortcut: "mod+shift+p", alt: ["mod+i"], run: () => st().toggle("previewOpen") },
+  { id: "view.preview", title: "Toggle Preview", group: "View", shortcut: "mod+shift+p", run: () => st().toggle("previewOpen") },
   { id: "view.terminal", title: "Toggle Terminal", group: "View", shortcut: "ctrl+`", alt: ["mod+j"], run: () => st().toggle("terminalOpen") },
   { id: "view.sortName", title: "Sort by Name", group: "View", shortcut: "ctrl+alt+mod+1", run: sortBy("name") },
   { id: "view.sortKind", title: "Sort by Kind", group: "View", shortcut: "ctrl+alt+mod+2", run: sortBy("kind") },

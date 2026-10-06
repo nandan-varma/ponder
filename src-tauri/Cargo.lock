@@ -3228,6 +3228,7 @@ dependencies = [
  "objc2-quick-look-thumbnailing",
  "objc2-quick-look-ui",
  "percent-encoding",
+ "plist",
  "serde",
  "tar",
  "tauri",

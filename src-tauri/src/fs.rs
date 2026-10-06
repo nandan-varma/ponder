@@ -27,6 +27,9 @@ pub struct Entry {
     pub modified: u64,
     pub created: u64,
     pub hidden: bool,
+    /// Finder tags.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<crate::tags::Tag>,
 }
 
 #[derive(Debug, Serialize)]
@@ -65,6 +68,7 @@ pub fn entry(path: &Path) -> Result<Entry> {
     let name = path.file_name().map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy()).into_owned();
     Ok(Entry {
         hidden: name.starts_with('.') || flagged_hidden(&meta),
+        tags: crate::tags::read(path),
         size: target.as_ref().unwrap_or(&meta).len(),
         modified: millis(meta.modified()),
         created: millis(meta.created()),
@@ -493,6 +497,7 @@ pub fn places() -> Vec<Place> {
         (dirs::download_dir(), "downloads"),
         (dirs::home_dir().map(|h| h.join("dev")), "code"),
         (Some(PathBuf::from("/Applications")), "applications"),
+        (dirs::home_dir().map(|h| h.join(".Trash")), "trash"),
     ];
     user.into_iter()
         .filter_map(|(p, icon)| p.filter(|p| p.is_dir()).map(|p| (p, icon)))

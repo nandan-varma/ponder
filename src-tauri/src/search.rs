@@ -85,10 +85,12 @@ pub struct Filters {
     pub hidden: bool,
     /// Grep file contents after names; off when the user disables content search.
     pub contents: Option<bool>,
+    /// Finder tag name or color name, case-insensitive.
+    pub tag: Option<String>,
 }
 
 impl Filters {
-    fn accepts(&self, item: &Item) -> bool {
+    fn accepts(&self, root: &Path, item: &Item) -> bool {
         let ext = || {
             let name = item.rel.rsplit('/').next().unwrap_or(&item.rel);
             name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).map(|(_, e)| e.to_ascii_lowercase())
@@ -99,6 +101,8 @@ impl Filters {
             && self.max_size.is_none_or(|n| !item.is_dir && item.size <= n)
             && self.min_age.is_none_or(|n| item.age >= n)
             && self.max_age.is_none_or(|n| item.age <= n)
+            // Last: reading tags is a syscall, the other checks are free.
+            && self.tag.as_ref().is_none_or(|t| crate::tags::read(&root.join(&item.rel)).iter().any(|x| x.name.eq_ignore_ascii_case(t)))
     }
 }
 
@@ -182,6 +186,7 @@ impl Search {
 }
 
 struct Scorer<'a> {
+    root: &'a Path,
     filters: &'a Filters,
     pattern: Pattern,
     matcher: Matcher,
@@ -189,13 +194,13 @@ struct Scorer<'a> {
 }
 
 impl<'a> Scorer<'a> {
-    fn new(query: &str, filters: &'a Filters) -> Self {
+    fn new(root: &'a Path, query: &str, filters: &'a Filters) -> Self {
         let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-        Self { filters, pattern, matcher: Matcher::new(Config::DEFAULT.match_paths()), buf: Vec::new() }
+        Self { root, filters, pattern, matcher: Matcher::new(Config::DEFAULT.match_paths()), buf: Vec::new() }
     }
     /// `None` when filtered out or not a fuzzy match; an empty query matches everything with its prior.
     fn score(&mut self, item: &Item) -> Option<i32> {
-        if !self.filters.accepts(item) {
+        if !self.filters.accepts(self.root, item) {
             return None;
         }
         let s = self.pattern.score(Utf32Str::new(&item.rel, &mut self.buf), &mut self.matcher)?;
@@ -242,7 +247,7 @@ pub fn run(
     g: u64,
     mut emit: impl FnMut(Event) -> bool,
 ) {
-    let mut scorer = Scorer::new(query, filters);
+    let mut scorer = Scorer::new(root, query, filters);
     let mut scored = Vec::new();
     let walk = search.walk(root, filters.hidden);
     // Score entries as the shared walk adds them; partial results every CHUNK on a cold walk.
@@ -370,8 +375,10 @@ fn content(
     let Ok(matcher) = RegexMatcherBuilder::new().case_smart(true).fixed_strings(true).build(query) else {
         return true;
     };
-    let mut files: Vec<&Item> =
-        items.iter().filter(|i| !i.is_dir && i.size > 0 && i.size <= CONTENT_MAX_SIZE && filters.accepts(i)).collect();
+    let mut files: Vec<&Item> = items
+        .iter()
+        .filter(|i| !i.is_dir && i.size > 0 && i.size <= CONTENT_MAX_SIZE && filters.accepts(root, i))
+        .collect();
     files.sort_by_key(|i| -i.prior);
     files.truncate(CONTENT_MAX_FILES);
     within_budget(&mut files, CONTENT_MAX_BYTES);

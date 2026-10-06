@@ -418,6 +418,17 @@ pub fn set_blur(window: &NSWindow, radius: c_int) {
     }
 }
 
+/// Runs `body` inside `tell application "Finder"`, with `args` available as `argv`.
+pub fn finder(body: &str, args: &[String]) -> crate::error::Result<()> {
+    let script = format!("on run argv\ntell application \"Finder\"\n{body}\nend tell\nend run");
+    let out = std::process::Command::new("/usr/bin/osascript").arg("-e").arg(script).args(args).output()?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(crate::error::Error::Msg(String::from_utf8_lossy(&out.stderr).trim().to_owned()))
+    }
+}
+
 /// Modal warning alert; true when the user picks `action` (the destructive button).
 pub fn confirm(mtm: MainThreadMarker, message: &str, info: &str, action: &str) -> bool {
     let alert = NSAlert::new(mtm);

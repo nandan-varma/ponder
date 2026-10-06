@@ -7,6 +7,7 @@ import { backgroundContextMenu, itemContextMenu, itemMouseDown } from "../lib/po
 import { useStore, type Density } from "../lib/store";
 import { FileIcon } from "./FileIcon";
 import { GitBadge } from "./GitBadge";
+import { TagDots } from "./TagDots";
 import { RenameInput } from "./RenameInput";
 import { useFollowCursor } from "./ui";
 
@@ -195,6 +196,9 @@ const Tile = memo(function Tile({
         )}
       >
         <FileIcon entry={entry} size={size.icon} thumbnail={thumbnail} />
+        <span className="absolute bottom-1 left-1">
+          <TagDots tags={entry.tags} />
+        </span>
         {git && (
           <span className="absolute top-1 right-1 grid min-w-4 place-items-center rounded-full bg-popover px-1 py-px shadow-sm">
             <GitBadge status={git} folder={false} />
