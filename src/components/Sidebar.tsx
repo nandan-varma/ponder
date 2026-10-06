@@ -13,6 +13,7 @@ import { trackMouse } from "../lib/pointer";
 import { rankRecents } from "../lib/visits";
 import { resizedWidth, sidebarCss, SIDEBAR_WIDTH, useActiveTab, useStore, type SectionId } from "../lib/store";
 import { attempt, toast } from "../lib/toast";
+import { Splitter } from "./ui";
 
 const ICONS: Record<string, LucideIcon> = {
   home: House,
@@ -302,8 +303,14 @@ function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dro
 
 function Resizer() {
   const set = useStore((s) => s.set);
+  const width = useStore((s) => s.sidebarWidth);
+  const clamp = (w: number) => Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, w));
   return (
-    <div
+    <Splitter
+      label="Resize sidebar"
+      value={width}
+      {...SIDEBAR_WIDTH}
+      onStep={(d) => set({ sidebarWidth: clamp(width + d) })}
       className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize"
       onMouseDown={(e) => {
         e.preventDefault();

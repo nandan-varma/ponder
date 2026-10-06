@@ -15,6 +15,7 @@ import { rowHeight, useStore } from "../lib/store";
 import { FileIcon } from "./FileIcon";
 import { GitBadge } from "./GitBadge";
 import { RenameInput } from "./RenameInput";
+import { Splitter } from "./ui";
 
 export function ListView({ dropTarget }: { dropTarget: string | null }) {
   const entries = useListing((s) => s.entries);
@@ -248,15 +249,24 @@ function ResizeHandle({ id }: { id: ColumnId }) {
     const { columnWidths, set } = useStore.getState();
     set({ columnWidths: { ...columnWidths, [id]: fitWidth(id, entries.map((e) => cellText(id, e)), measure) } });
   };
+  const width = useStore((s) => columnWidth(id, s.columnWidths));
   return (
-    <div
+    <Splitter
+      label={`Resize ${COLUMNS[id].label} column`}
+      value={width}
+      min={clampWidth(id, 0)}
+      max={clampWidth(id, Infinity)}
+      onStep={(d) => {
+        const { columnWidths, set } = useStore.getState();
+        set({ columnWidths: { ...columnWidths, [id]: clampWidth(id, width - d) } });
+      }}
       onPointerDown={onPointerDown}
       onDoubleClick={onDoubleClick}
       onClick={(e) => e.stopPropagation()}
       className="group absolute inset-y-1 -left-1 z-10 flex w-2 cursor-col-resize justify-center"
     >
       <span className="w-px bg-stroke transition-colors group-hover:bg-faint" />
-    </div>
+    </Splitter>
   );
 }
 

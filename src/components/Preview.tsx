@@ -2,7 +2,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Code2, Copy, Eye, Folder, SquareArrowOutUpRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { run } from "../lib/commands";
-import { IconButton } from "./ui";
+import { IconButton, Splitter } from "./ui";
 import { assetUrl, api, isDir, type ArchiveListing, type Entry, type TextPreview } from "../lib/api";
 import { formatDate, formatSize, kindLabel } from "../lib/format";
 import { useListing } from "../lib/listing";
@@ -81,8 +81,14 @@ export function Preview() {
 
 function Resizer() {
   const set = useStore((s) => s.set);
+  const width = useStore((s) => s.previewWidth);
+  const clamp = (w: number) => Math.min(PREVIEW_WIDTH.max, Math.max(PREVIEW_WIDTH.min, w));
   return (
-    <div
+    <Splitter
+      label="Resize preview"
+      value={width}
+      {...PREVIEW_WIDTH}
+      onStep={(d) => set({ previewWidth: clamp(width - d) })}
       className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize"
       onMouseDown={(e) => {
         e.preventDefault();

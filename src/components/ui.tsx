@@ -89,3 +89,49 @@ export function Button({ primary, className, ...props }: React.ButtonHTMLAttribu
     />
   );
 }
+
+/**
+ * Focusable pane splitter. Arrow keys call `onStep` with ±10px (±50 with shift): positive is right
+ * for a vertical bar, down for a horizontal one. Pointer dragging stays with the caller.
+ */
+export function Splitter({
+  label,
+  value,
+  min,
+  max,
+  horizontal,
+  onStep,
+  className,
+  ...pointer
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  horizontal?: boolean;
+  onStep: (delta: number) => void;
+  className: string;
+  children?: React.ReactNode;
+} & Pick<React.HTMLAttributes<HTMLDivElement>, "onMouseDown" | "onPointerDown" | "onDoubleClick" | "onClick">) {
+  const keys: Record<string, number> = horizontal ? { ArrowUp: -1, ArrowDown: 1 } : { ArrowLeft: -1, ArrowRight: 1 };
+  return (
+    <div
+      role="separator"
+      aria-label={label}
+      aria-orientation={horizontal ? "horizontal" : "vertical"}
+      aria-valuenow={Math.round(value)}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      tabIndex={0}
+      onKeyDown={(e) => {
+        const dir = keys[e.key];
+        if (!dir) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onStep(dir * (e.shiftKey ? 50 : 10));
+      }}
+      className={className}
+      {...pointer}
+    />
+  );
+}

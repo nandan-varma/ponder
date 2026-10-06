@@ -9,12 +9,14 @@ import { tildify } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
 import { useStore } from "../lib/store";
 import { toast } from "../lib/toast";
+import { Splitter } from "./ui";
 
 // Transparent so the terminal sits on the same glass as the card.
 const LIGHT: ITheme = { background: "#00000000", foreground: "#23232a", cursor: "#2d7ff9", selectionBackground: "#2d7ff940" };
 const DARK: ITheme = { background: "#00000000", foreground: "#e9e9ee", cursor: "#5aa2fb", selectionBackground: "#5aa2fb40" };
 const dark = window.matchMedia("(prefers-color-scheme: dark)");
 
+const clampHeight = (h: number) => Math.min(window.innerHeight - 200, Math.max(120, h));
 const quote = (p: string) => `'${p.replaceAll("'", `'\\''`)}'`;
 
 /** Built-in shell. Starts in the current folder; "cd here" follows the browser. */
@@ -93,13 +95,19 @@ export function Terminal() {
 
   return (
     <section style={{ height }} className="relative flex shrink-0 flex-col glass-divider-top">
-      <div
+      <Splitter
+        label="Resize terminal"
+        horizontal
+        value={height}
+        min={120}
+        max={window.innerHeight - 200}
+        onStep={(d) => setHeight(clampHeight(height - d))}
         className="absolute inset-x-0 -top-1 z-10 h-2 cursor-row-resize"
         onMouseDown={(e) => {
           e.preventDefault();
           const startY = e.clientY;
           const startH = height;
-          trackMouse((ev) => setHeight(Math.min(window.innerHeight - 200, Math.max(120, startH + startY - ev.clientY))));
+          trackMouse((ev) => setHeight(clampHeight(startH + startY - ev.clientY)));
         }}
       />
       <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-[11px] text-muted">
