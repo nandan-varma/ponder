@@ -69,6 +69,13 @@ test("a failed undo remains retryable", async () => {
   expect(canUndo()).toBe(false);
 });
 
+test("a second press while an undo runs doesn't replay the same op", async () => {
+  record("A", { t: "move", pairs: [["/a", "/b"]] });
+  await Promise.all([step(true), step(true)]);
+  expect(relocate).toHaveBeenCalledTimes(1);
+  expect(canRedo()).toBe(true);
+});
+
 test("a partial undo keeps completed and remaining moves on opposite stacks", async () => {
   record("A", { t: "move", pairs: [["/a", "/b"], ["/c", "/d"]] });
   relocate.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("exists"));

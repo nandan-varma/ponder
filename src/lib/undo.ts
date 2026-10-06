@@ -80,8 +80,23 @@ function units(s: Step): Step[] {
   return s.pairs.map((pair) => ({ t: s.t, pairs: [pair] }));
 }
 
-/** Undoes (or redoes) the latest op, then selects what it brought back. */
+let busy = false;
+
+/**
+ * Undoes (or redoes) the latest op, then selects what it brought back. Presses while
+ * one runs are dropped: they would read the same op and replay it a second time.
+ */
 export async function step(undo: boolean) {
+  if (busy) return;
+  busy = true;
+  try {
+    await stepOnce(undo);
+  } finally {
+    busy = false;
+  }
+}
+
+async function stepOnce(undo: boolean) {
   const j = useJournal.getState();
   const op = (undo ? j.done : j.undone).at(-1);
   if (!op) return;
