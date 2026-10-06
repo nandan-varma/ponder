@@ -6,7 +6,7 @@ import { IconButton } from "./ui";
 import { assetUrl, api, isDir, type ArchiveListing, type Entry, type TextPreview } from "../lib/api";
 import { formatDate, formatSize, kindLabel } from "../lib/format";
 import { useListing } from "../lib/listing";
-import { extname } from "../lib/path";
+import { basename, extname } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
 import { hexRows, parseDelimited, prettyJson } from "../lib/preview";
 import { PREVIEW_WIDTH, previewCss, resizedWidth, useStore } from "../lib/store";
@@ -72,7 +72,7 @@ export function Preview() {
         <EntryPreview key={entry.path + entry.modified} entry={entry} />
       ) : (
         <div className="grid flex-1 place-items-center p-6 text-center text-xs text-faint">
-          {selection.length > 1 ? `${selection.length} items selected` : `${entries.length} items in ${cwd.split("/").pop() || "/"}`}
+          {selection.length > 1 ? `${selection.length} items selected` : `${entries.length} items in ${basename(cwd) || "/"}`}
         </div>
       )}
     </aside>

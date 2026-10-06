@@ -6,7 +6,7 @@ import { basename } from "../lib/path";
 import { useStore } from "../lib/store";
 import { toast } from "../lib/toast";
 import { record } from "../lib/undo";
-import { Button, Sheet } from "./FileDialogs";
+import { Button, Sheet } from "./ui";
 
 export function BatchRename() {
   const { items, close } = useBatchRename();
@@ -67,12 +67,12 @@ function Body({ close }: { close: () => void }) {
       <label className="flex flex-col gap-1 text-muted">Replace with<input value={replace} onChange={(e) => setReplace(e.target.value)} className="rounded-lg border border-stroke bg-card px-2 py-1.5 text-fg" /></label>
     </div>
     <div className="flex items-center gap-3 text-xs text-muted">
-      <label className="flex items-center gap-2"><input type="checkbox" checked={number} onChange={(e) => setNumber(e.target.checked)} className="accent-[var(--color-accent)]" />Add number</label>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={number} onChange={(e) => setNumber(e.target.checked)} className="accent-accent" />Add number</label>
       {number && <label className="flex items-center gap-2">Start at <input type="number" min={0} max={999999} value={start} onChange={(e) => setStart(Number(e.target.value))} className="w-20 rounded-lg border border-stroke bg-card px-2 py-1 text-fg" /></label>}
     </div>
     <div className="max-h-56 overflow-auto rounded-xl border border-stroke text-xs">
       {plans.map((p) => <div key={p.from} className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-stroke px-3 py-2 last:border-0">
-        <span className="truncate text-muted" title={p.oldName}>{p.oldName}</span><span className="text-faint">→</span><span className={p.error && p.error !== "Unchanged" ? "truncate text-red-400" : "truncate"} title={p.error ?? p.name}>{p.name}{p.error && p.error !== "Unchanged" ? ` (${p.error})` : ""}</span>
+        <span className="truncate text-muted" title={p.oldName}>{p.oldName}</span><span className="text-faint">→</span><span className={p.error && p.error !== "Unchanged" ? "truncate text-danger" : "truncate"} title={p.error ?? p.name}>{p.name}{p.error && p.error !== "Unchanged" ? ` (${p.error})` : ""}</span>
       </div>)}
     </div>
     <div className="flex justify-end gap-2"><Button onClick={close} disabled={busy}>Cancel</Button><Button primary disabled={!valid || busy} onClick={() => void apply()}>{busy ? "Renaming…" : "Rename"}</Button></div>

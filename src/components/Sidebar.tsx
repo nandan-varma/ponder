@@ -49,7 +49,7 @@ const ordered = (places: Place[], order: string[]) => {
   return [...places].sort((a, b) => rank(a) - rank(b));
 };
 
-export function usePlaces() {
+function usePlaces() {
   const [places, setPlaces] = useState<[Place[], Place[]]>([[], []]);
   useEffect(() => {
     // Keeps the last good list if the backend call fails.

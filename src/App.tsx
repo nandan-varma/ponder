@@ -20,6 +20,7 @@ import { DragGhost } from "./components/DragGhost";
 import { FileDialogs } from "./components/FileDialogs";
 import { BatchRename } from "./components/BatchRename";
 import { Onboarding } from "./components/Onboarding";
+import { Button } from "./components/ui";
 import { useKeyboard } from "./lib/keyboard";
 import { reload, useDirectorySync, useListing } from "./lib/listing";
 import { installMenuBar } from "./lib/menu";
@@ -101,8 +102,8 @@ function Content({ dropTarget }: { dropTarget: string | null }) {
     return (
       <Notice icon={<FolderX size={28} strokeWidth={1.5} />} title="Can’t open this folder" detail={error}>
         <div className="mt-3 flex gap-2">
-          <button type="button" onClick={() => void reload(path)} className="rounded-lg border border-stroke px-3 py-1.5 text-accent hover:bg-hover">Try again</button>
-          {/operation not permitted|permission denied/i.test(error) && <button type="button" onClick={() => void attempt(api.openPrivacySettings)} className="rounded-lg border border-stroke px-3 py-1.5 text-accent hover:bg-hover">Open Full Disk Access settings</button>}
+          <Button onClick={() => void reload(path)}>Try again</Button>
+          {/operation not permitted|permission denied/i.test(error) && <Button onClick={() => void attempt(api.openPrivacySettings)}>Open Full Disk Access settings</Button>}
         </div>
       </Notice>
     );
