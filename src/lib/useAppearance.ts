@@ -15,6 +15,13 @@ export function useAppearance() {
   useEffect(() => document.documentElement.style.setProperty("--tint", String(tint)), [tint]);
   const accentHue = useStore((s) => s.accentHue);
   useEffect(() => document.documentElement.style.setProperty("--accent-hue", String(accentHue)), [accentHue]);
+  const surfaceHue = useStore((s) => s.surfaceHue);
+  const surfaceSat = useStore((s) => s.surfaceSat);
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty("--hue", String(surfaceHue));
+    root.setProperty("--sat", `${surfaceSat}%`);
+  }, [surfaceHue, surfaceSat]);
   useEffect(() => {
     const root = document.documentElement.style;
     root.setProperty("--ui-scale", String(fontSize / 13));

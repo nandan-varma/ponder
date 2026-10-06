@@ -79,6 +79,9 @@ interface State {
   terminalApp: string;
   /** Hue of the accent color, 0–360. */
   accentHue: number;
+  /** Hue and saturation (%) of the neutral surfaces: the theme's tone. */
+  surfaceHue: number;
+  surfaceSat: number;
   /** List date columns: "2h ago" or full dates. */
   dateFormat: DateFormat;
   confirmTrash: boolean;
@@ -185,7 +188,11 @@ export const sidebarCss = (w: number) =>
 export const previewCss = (w: number, sidebar: number) =>
   `clamp(${PREVIEW_WIDTH.min}px, calc(100vw - ${sidebarCss(sidebar)} - ${LIST_MIN}px), ${w}px)`;
 /** Shared by sanitize and the Settings slider. */
-export const FONT_SIZE = { min: 11, max: 16 };
+export const FONT_SIZE = { min: 10, max: 18 };
+/** Ranges centred on the defaults (blur 60, tint 1) so either way has room. */
+export const BLUR = { min: 0, max: 120 };
+export const TINT = { min: 0.5, max: 1.5 };
+export const SURFACE_SAT = { min: 0, max: 30 };
 /** List row height in px: density sets it at the default 13px text, and it grows with the text. */
 export const rowHeight = (density: Density, fontSize: number) => Math.round((density === "compact" ? 24 : 28) * (fontSize / 13));
 const SORT_KEYS: SortKey[] = ["name", "modified", "created", "size", "kind", "ext"];
@@ -194,7 +201,7 @@ const clamp = (v: unknown, { min, max }: { min: number; max: number }, fallback:
 
 /** User configuration, stored in `~/.ponder/settings.json` (see `settingsFile.ts`). */
 export const SETTINGS_KEYS = [
-  "appearance", "accentHue", "blur", "tint", "density", "fontSize", "defaultView", "showHidden", "foldersFirst",
+  "appearance", "accentHue", "surfaceHue", "surfaceSat", "blur", "tint", "density", "fontSize", "defaultView", "showHidden", "foldersFirst",
   "sort", "columns", "dateFormat", "gitBadges", "thumbnails", "previewOpen", "confirmTrash", "newTabFolder",
   "searchContents", "editor", "terminalApp", "shell", "terminalFontSize", "hiddenSections", "hiddenPlaces", "pinned",
 ] as const satisfies readonly (keyof State)[];
@@ -243,8 +250,10 @@ export function sanitize(raw: unknown, d: State): Partial<State> {
     sort,
     sidebarWidth: clamp(out.sidebarWidth, SIDEBAR_WIDTH, d.sidebarWidth),
     previewWidth: clamp(out.previewWidth, PREVIEW_WIDTH, d.previewWidth),
-    blur: clamp(out.blur, { min: 0, max: 60 }, d.blur),
-    tint: clamp(out.tint, { min: 0.5, max: 1.15 }, d.tint),
+    blur: clamp(out.blur, BLUR, d.blur),
+    tint: clamp(out.tint, TINT, d.tint),
+    surfaceHue: Math.round(clamp(out.surfaceHue, { min: 0, max: 360 }, d.surfaceHue)),
+    surfaceSat: Math.round(clamp(out.surfaceSat, SURFACE_SAT, d.surfaceSat)),
     terminalFontSize: clamp(out.terminalFontSize, { min: 9, max: 20 }, d.terminalFontSize),
     accentHue: Math.round(clamp(out.accentHue, { min: 0, max: 360 }, d.accentHue)),
     dateFormat: oneOf(out.dateFormat, ["relative", "absolute"] as const, d.dateFormat),
@@ -307,7 +316,7 @@ export const useStore = create<State & Actions>()(
         gridColumns: 1,
         pathEditing: false,
         appearance: "system",
-        blur: 24,
+        blur: 60,
         tint: 1,
         defaultView: "list",
         density: "comfortable",
@@ -318,6 +327,8 @@ export const useStore = create<State & Actions>()(
         terminalFontSize: 12,
         terminalApp: "Terminal",
         accentHue: 211,
+        surfaceHue: 240,
+        surfaceSat: 4,
         dateFormat: "relative",
         confirmTrash: false,
         newTabFolder: "current",

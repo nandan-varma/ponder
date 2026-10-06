@@ -369,7 +369,7 @@ pub fn read_files() -> Vec<String> {
         .collect()
 }
 
-const BLUR_RADIUS: c_int = 24;
+const BLUR_RADIUS: c_int = 60;
 
 type CgsConnection = usize;
 type SetBlurFn = unsafe extern "C" fn(CgsConnection, c_int, c_int) -> c_int;

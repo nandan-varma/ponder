@@ -4,11 +4,11 @@ import { Eye, FileCog, FolderOpen, LifeBuoy, PanelLeft, RotateCcw, Search, Termi
 import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { openPrivacySettings } from "../lib/api";
-import { COLUMNS, COLUMN_IDS, DEFAULT_COLUMNS, toggleColumn } from "../lib/columns";
+import { COLUMNS, COLUMN_IDS, toggleColumn } from "../lib/columns";
 import type { SortKey } from "../lib/format";
 import { basename, tildify } from "../lib/path";
 import { settingsPath } from "../lib/settingsFile";
-import { FONT_SIZE, SETTINGS_KEYS, useStore, type SectionId } from "../lib/store";
+import { BLUR, FONT_SIZE, SETTINGS_KEYS, SURFACE_SAT, TINT, useStore, type SectionId } from "../lib/store";
 import { attempt } from "../lib/toast";
 import { SECTIONS } from "./Sidebar";
 import { Button } from "./ui";
@@ -16,6 +16,8 @@ import { Button } from "./ui";
 const EDITORS = ["Visual Studio Code", "Cursor", "Zed", "Sublime Text"];
 const TERMINALS = ["Terminal", "iTerm", "Ghostty", "Warp", "WezTerm"];
 const ACCENTS: [string, number][] = [["Blue", 211], ["Purple", 265], ["Pink", 330], ["Red", 4], ["Orange", 28], ["Green", 145], ["Teal", 180]];
+/** Surface tones: [name, hue, saturation %]. */
+const TONES: [string, number, number][] = [["Graphite", 240, 4], ["Slate", 215, 14], ["Ink", 230, 22], ["Moss", 140, 10], ["Sand", 35, 14], ["Plum", 300, 10]];
 
 const PAGES = [
   { id: "appearance", label: "Appearance", icon: Eye },
@@ -31,6 +33,8 @@ type Page = (typeof PAGES)[number]["id"];
 /** The Settings tab. Everything here is also in `~/.ponder/settings.json`. */
 export function Settings() {
   const [page, setPage] = useState<Page>("appearance");
+  // Rendered as a component: each page has its own hooks.
+  const Body = PAGE[page];
   return (
     <div className="flex min-h-0 flex-1">
       <nav aria-label="Settings" className="flex w-48 shrink-0 flex-col gap-0.5 glass-divider-right p-2">
@@ -49,11 +53,29 @@ export function Settings() {
             <span className="truncate">{label}</span>
           </button>
         ))}
+        <ResetAll />
       </nav>
       <div key={page} className="min-h-0 flex-1 overflow-y-auto px-8 pb-10">
-        <div className="mx-auto max-w-2xl">{PAGE[page]()}</div>
+        <div className="mx-auto max-w-2xl"><Body /></div>
       </div>
     </div>
+  );
+}
+
+/** Resets every setting after a second click, so a stray click does nothing. */
+function ResetAll() {
+  const changed = useChanged(SETTINGS_KEYS);
+  const [armed, setArmed] = useState(false);
+  if (!changed) return null;
+  return (
+    <button
+      onClick={() => (armed ? (resetKeys(SETTINGS_KEYS), setArmed(false)) : setArmed(true))}
+      onBlur={() => setArmed(false)}
+      className={clsx("mt-auto flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-left text-xs", armed ? "bg-danger/15 text-danger" : "text-muted hover:bg-hover hover:text-fg")}
+    >
+      <RotateCcw size={13} className="shrink-0" />
+      {armed ? "Click again to reset all" : "Reset all settings"}
+    </button>
   );
 }
 
@@ -76,38 +98,37 @@ function Appearance() {
   return (
     <>
       <Title title="Appearance" description="How Ponder looks on your desktop." />
-      <Group title="Theme">
+      <Group title="Theme" keys={["appearance", "surfaceHue", "surfaceSat", "accentHue"]}>
         <Row label="Mode">
           <Segmented label="Mode" value={s.appearance} options={{ system: "System", light: "Light", dark: "Dark" }} onChange={(appearance) => s.set({ appearance })} />
         </Row>
+        <Row label="Surface tone" hint="The tint of the glass.">
+          <Swatches label="Surface tone" options={TONES.map(([name, hue, sat]) => ({ name, color: `hsl(${hue} ${Math.max(sat * 2, 8)}% 45%)`, checked: s.surfaceHue === hue && s.surfaceSat === sat, pick: () => s.set({ surfaceHue: hue, surfaceSat: sat }) }))} />
+        </Row>
+        <Row label="Tone hue" control>
+          <Range value={s.surfaceHue} def={DEFAULTS.surfaceHue} min={0} max={360} step={1} onChange={(surfaceHue) => s.set({ surfaceHue })} format={(v) => `${v}°`} />
+        </Row>
+        <Row label="Tone strength" control>
+          <Range value={s.surfaceSat} def={DEFAULTS.surfaceSat} min={SURFACE_SAT.min} max={SURFACE_SAT.max} step={1} onChange={(surfaceSat) => s.set({ surfaceSat })} format={(v) => `${v}%`} />
+        </Row>
         <Row label="Accent color">
-          <div role="radiogroup" aria-label="Accent color" className="flex gap-1.5">
-            {ACCENTS.map(([name, hue]) => (
-              <button
-                key={name}
-                role="radio"
-                aria-checked={s.accentHue === hue}
-                aria-label={name}
-                title={name}
-                onClick={() => s.set({ accentHue: hue })}
-                style={{ background: `hsl(${hue} 80% 55%)` }}
-                className={clsx("size-5 rounded-full ring-offset-2 ring-offset-card", s.accentHue === hue && "ring-2 ring-fg/60")}
-              />
-            ))}
-          </div>
+          <Swatches label="Accent color" options={ACCENTS.map(([name, hue]) => ({ name, color: `hsl(${hue} 80% 55%)`, checked: s.accentHue === hue, pick: () => s.set({ accentHue: hue }) }))} />
+        </Row>
+        <Row label="Accent hue" control>
+          <Range value={s.accentHue} def={DEFAULTS.accentHue} min={0} max={360} step={1} onChange={(accentHue) => s.set({ accentHue })} format={(v) => `${v}°`} />
         </Row>
       </Group>
-      <Group title="Window">
+      <Group title="Window" keys={["blur", "tint"]}>
         <Row label="Glass blur" control>
-          <Range value={s.blur} min={0} max={60} step={1} onChange={(blur) => s.set({ blur })} format={String} />
+          <Range value={s.blur} def={DEFAULTS.blur} min={BLUR.min} max={BLUR.max} step={1} onChange={(blur) => s.set({ blur })} format={String} />
         </Row>
         <Row label="Tint" hint="How opaque surfaces are over the blur." control>
-          <Range value={s.tint} min={0.5} max={1.15} step={0.05} onChange={(tint) => s.set({ tint })} format={(v) => `${Math.round(v * 100)}%`} />
+          <Range value={s.tint} def={DEFAULTS.tint} min={TINT.min} max={TINT.max} step={0.05} onChange={(tint) => s.set({ tint })} format={(v) => `${Math.round(v * 100)}%`} />
         </Row>
       </Group>
-      <Group title="Text and spacing">
+      <Group title="Text and spacing" keys={["fontSize", "density"]}>
         <Row label="Text size" control>
-          <Range value={s.fontSize} min={FONT_SIZE.min} max={FONT_SIZE.max} step={1} onChange={(fontSize) => s.set({ fontSize })} format={(v) => `${v}px`} />
+          <Range value={s.fontSize} def={DEFAULTS.fontSize} min={FONT_SIZE.min} max={FONT_SIZE.max} step={1} onChange={(fontSize) => s.set({ fontSize })} format={(v) => `${v}px`} />
         </Row>
         <Row label="Density">
           <Segmented label="Density" value={s.density} options={{ compact: "Compact", comfortable: "Comfortable" }} onChange={(density) => s.set({ density })} />
@@ -122,7 +143,7 @@ function Files() {
   return (
     <>
       <Title title="Files" description="How folders are listed and what file actions do." />
-      <Group title="Browsing">
+      <Group title="Browsing" keys={["defaultView", "sort", "foldersFirst", "showHidden", "dateFormat", "gitBadges", "thumbnails", "previewOpen"]}>
         <Row label="Default view">
           <Segmented label="Default view" value={s.defaultView} options={{ list: "List", grid: "Icons" }} onChange={(defaultView) => s.set({ defaultView, view: defaultView })} />
         </Row>
@@ -152,7 +173,7 @@ function Files() {
           <Switch checked={s.previewOpen} onChange={(previewOpen) => s.set({ previewOpen })} />
         </Row>
       </Group>
-      <Group title="List columns" action={<Reset onClick={() => s.set({ columns: DEFAULT_COLUMNS, columnWidths: {} })} />}>
+      <Group title="List columns" keys={["columns", "columnWidths"]}>
         {COLUMN_IDS.map((id) => (
           <Row key={id} label={COLUMNS[id].label} control>
             <Switch checked={s.columns.includes(id)} onChange={() => s.set({ columns: toggleColumn(s.columns, id) })} />
@@ -160,7 +181,7 @@ function Files() {
         ))}
         <Note>Name is always shown. Drag column headers to reorder or resize them.</Note>
       </Group>
-      <Group title="Actions">
+      <Group title="Actions" keys={["newTabFolder", "confirmTrash"]}>
         <Row label="New tabs open in">
           <Segmented label="New tabs open in" value={s.newTabFolder} options={{ current: "Current folder", home: "Home" }} onChange={(newTabFolder) => s.set({ newTabFolder })} />
         </Row>
@@ -178,7 +199,7 @@ function SearchPage() {
   return (
     <>
       <Title title="Search" description="What ⌘F looks through beyond the current folder." />
-      <Group title="Results">
+      <Group title="Results" keys={["searchContents", "showHidden"]}>
         <Row label="Search file contents" hint="Queries of three or more characters also match text inside files." control>
           <Switch checked={s.searchContents} onChange={(searchContents) => s.set({ searchContents })} />
         </Row>
@@ -201,7 +222,7 @@ function SidebarPage() {
   return (
     <>
       <Title title="Sidebar" description="What appears beside your files." />
-      <Group title="Sections">
+      <Group title="Sections" keys={["hiddenSections"]}>
         {(Object.keys(SECTIONS) as SectionId[]).map((id) => (
           <Row key={id} label={SECTIONS[id]} control>
             <Switch checked={!s.hiddenSections.includes(id)} onChange={() => toggle(id)} />
@@ -235,12 +256,12 @@ function Tools() {
   return (
     <>
       <Title title="Tools" description="The apps Ponder hands files and folders to." />
-      <Group title="Editor">
+      <Group title="Editor" keys={["editor"]}>
         <Row label="Open in Editor" hint="⇧⌘O. Any app name works.">
           <AppField value={s.editor} presets={EDITORS} onChange={(editor) => s.set({ editor })} />
         </Row>
       </Group>
-      <Group title="Terminal">
+      <Group title="Terminal" keys={["terminalApp", "shell", "terminalFontSize"]}>
         <Row label="Open in Terminal" hint="⌥⌘T opens the current folder here.">
           <AppField value={s.terminalApp} presets={TERMINALS} onChange={(terminalApp) => s.set({ terminalApp })} />
         </Row>
@@ -248,7 +269,7 @@ function Tools() {
           <input value={s.shell} spellCheck={false} onChange={(e) => s.set({ shell: e.target.value })} className={clsx(field, "font-mono")} />
         </Row>
         <Row label="Built-in terminal font size" control>
-          <Range value={s.terminalFontSize} min={9} max={20} step={1} onChange={(terminalFontSize) => s.set({ terminalFontSize })} format={(v) => `${v}px`} />
+          <Range value={s.terminalFontSize} def={DEFAULTS.terminalFontSize} min={9} max={20} step={1} onChange={(terminalFontSize) => s.set({ terminalFontSize })} format={(v) => `${v}px`} />
         </Row>
       </Group>
     </>
@@ -259,10 +280,7 @@ function Advanced() {
   const home = useStore((s) => s.home);
   const editor = useStore((s) => s.editor);
   const file = settingsPath(home);
-  const reset = () => {
-    const defaults = useStore.getInitialState();
-    useStore.getState().set(Object.fromEntries(SETTINGS_KEYS.map((k) => [k, defaults[k]])));
-  };
+  const changed = useChanged(SETTINGS_KEYS);
   return (
     <>
       <Title title="Advanced" description="Settings are a plain file you can edit, diff and sync with your dotfiles." />
@@ -274,7 +292,7 @@ function Advanced() {
           </div>
         </Row>
         <Row label="Reset all settings" hint="Tabs, pins and history stay.">
-          <Button onClick={reset}>Reset</Button>
+          <Button disabled={!changed} onClick={() => resetKeys(SETTINGS_KEYS)}>Reset</Button>
         </Row>
       </Group>
     </>
@@ -310,7 +328,17 @@ function Title({ title, description }: { title: string; description: string }) {
   );
 }
 
-function Group({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+type Key = keyof ReturnType<typeof useStore.getState>;
+const DEFAULTS = useStore.getInitialState();
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Whether any of `keys` differs from its default. */
+const useChanged = (keys: readonly Key[]) => useStore((s) => keys.some((k) => !same(s[k], DEFAULTS[k])));
+const resetKeys = (keys: readonly Key[]) => useStore.getState().set(Object.fromEntries(keys.map((k) => [k, DEFAULTS[k]])));
+
+/** A titled card. With `keys`, a Reset appears once any of them is changed. */
+function Group({ title, keys = [], action, children }: { title: string; keys?: Key[]; action?: React.ReactNode; children: React.ReactNode }) {
+  const changed = useChanged(keys);
+  action ??= changed && <Reset onClick={() => resetKeys(keys)} />;
   return (
     <section className="pt-6">
       <div className="flex h-6 items-center justify-between pb-1.5">
@@ -350,14 +378,16 @@ function Reset({ label = "Reset", onClick }: { label?: string; onClick: () => vo
 
 /** A preset app, or any other app name typed in. */
 function AppField({ value, presets, onChange }: { value: string; presets: string[]; onChange: (v: string) => void }) {
-  const [custom, setCustom] = useState(!presets.includes(value));
+  // "Other…" stays open while typing; a reset to a preset closes it.
+  const [other, setOther] = useState(false);
+  const custom = other || !presets.includes(value);
   return (
     <div className="flex gap-1.5">
       {custom && <input value={value} autoFocus placeholder="App name" spellCheck={false} onChange={(e) => onChange(e.target.value)} className={clsx(field, "w-36")} />}
       <Select
         value={custom ? "" : value}
         onChange={(v) => {
-          setCustom(v === "");
+          setOther(v === "");
           if (v) onChange(v);
         }}
         options={{ ...Object.fromEntries(presets.map((p) => [p, p])), "": "Other…" }}
@@ -407,6 +437,25 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
   );
 }
 
+function Swatches({ label, options }: { label: string; options: { name: string; color: string; checked: boolean; pick: () => void }[] }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex gap-1.5">
+      {options.map(({ name, color, checked, pick }) => (
+        <button
+          key={name}
+          role="radio"
+          aria-checked={checked}
+          aria-label={name}
+          title={name}
+          onClick={pick}
+          style={{ background: color }}
+          className={clsx("size-5 rounded-full ring-offset-2 ring-offset-card", checked && "ring-2 ring-fg/60")}
+        />
+      ))}
+    </div>
+  );
+}
+
 function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <span className="relative inline-flex h-6 w-10 shrink-0 items-center">
@@ -423,10 +472,12 @@ function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean
   );
 }
 
-function Range({ value, min, max, step, onChange, format }: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; format: (v: number) => string }) {
+/** A slider; double-click resets it to `def`. */
+function Range({ value, def, min, max, step, onChange, format }: { value: number; def: number; min: number; max: number; step: number; onChange: (v: number) => void; format: (v: number) => string }) {
   return (
     <span className="flex shrink-0 items-center gap-2">
-      <input type="range" value={value} min={min} max={max} step={step} onChange={(e) => onChange(Number(e.target.value))} className="w-36 accent-accent" />
+      <input type="range" value={value} min={min} max={max} step={step} title={`Double-click to reset to ${format(def)}`}
+        onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={() => onChange(def)} className="w-36 accent-accent" />
       <span className="w-10 text-right text-caption text-muted tabular-nums">{format(value)}</span>
     </span>
   );

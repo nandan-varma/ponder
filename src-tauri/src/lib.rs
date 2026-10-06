@@ -345,7 +345,7 @@ fn set_glass_blur(window: tauri::WebviewWindow, radius: u32) -> Result<()> {
     on_main(window.app_handle(), move |_| {
         // SAFETY: the NSWindow outlives this call; we're on the main thread.
         let ns_window = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
-        macos::set_blur(ns_window, radius.min(100) as std::ffi::c_int);
+        macos::set_blur(ns_window, radius.min(120) as std::ffi::c_int);
     })
 }
 
