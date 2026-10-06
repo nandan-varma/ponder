@@ -100,6 +100,38 @@ async fn git_info(dir: String) -> Result<Option<git::GitInfo>> {
     blocking(move || git::info(Path::new(&dir))).await
 }
 
+#[tauri::command]
+async fn git_stage(paths: Vec<String>) -> Result<()> {
+    blocking(move || git::stage(&self::paths(paths))).await
+}
+
+#[tauri::command]
+async fn git_unstage(paths: Vec<String>) -> Result<()> {
+    blocking(move || git::unstage(&self::paths(paths))).await
+}
+
+#[tauri::command]
+async fn git_discard(paths: Vec<String>) -> Result<()> {
+    blocking(move || git::discard(&self::paths(paths))).await
+}
+
+#[tauri::command]
+async fn git_diff(path: String) -> Result<String> {
+    blocking(move || git::diff(Path::new(&path))).await
+}
+
+#[tauri::command]
+async fn git_remote_url(path: String) -> Result<Option<String>> {
+    blocking(move || git::remote_url(Path::new(&path))).await
+}
+
+/// Native warning alert; resolves to whether `action` was chosen.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn confirm(app: AppHandle, message: String, info: String, action: String) -> Result<bool> {
+    on_main(&app, move |mtm| macos::confirm(mtm, &message, &info, &action))
+}
+
 /// Streams ranked name hits, then content hits; a newer search cancels this one.
 #[tauri::command]
 async fn search(
@@ -287,6 +319,11 @@ pub fn run() {
             move_items,
             read_text,
             git_info,
+            git_stage,
+            git_unstage,
+            git_discard,
+            git_diff,
+            git_remote_url,
             search,
             watch,
             #[cfg(target_os = "macos")]
@@ -303,6 +340,8 @@ pub fn run() {
             drag_icon,
             #[cfg(target_os = "macos")]
             set_glass_blur,
+            #[cfg(target_os = "macos")]
+            confirm,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

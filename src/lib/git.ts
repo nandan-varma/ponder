@@ -7,3 +7,10 @@ export function gitTitle(git: Pick<GitInfo, "dirty" | "ahead" | "behind">, root:
   parts.push(git.ahead === null ? "No upstream branch" : `${git.ahead} ahead, ${git.behind} behind upstream`);
   return parts.join("\n");
 }
+
+/** `path` relative to the repository root (`.` for the root), or null outside it. */
+export function repoRelative(path: string, root: string) {
+  const r = root.replace(/\/+$/, "");
+  if (path === r) return ".";
+  return path.startsWith(r + "/") ? path.slice(r.length + 1) : null;
+}

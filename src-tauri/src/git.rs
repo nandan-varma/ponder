@@ -1,10 +1,11 @@
 use std::collections::HashMap;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
-use git2::{Repository, Status, StatusOptions};
+use git2::build::CheckoutBuilder;
+use git2::{DiffFormat, DiffOptions, IndexAddOption, Repository, Status, StatusOptions};
 use serde::Serialize;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 #[derive(Debug, Serialize)]
 pub struct GitInfo {
@@ -91,6 +92,150 @@ fn upstream_counts(repo: &Repository) -> Option<(usize, usize)> {
     repo.graph_ahead_behind(head.target()?, upstream).ok()
 }
 
+/// Opens the repository holding `paths` and returns them relative to its workdir.
+fn repo_for(paths: &[PathBuf]) -> Result<(Repository, Vec<PathBuf>)> {
+    let first = paths.first().ok_or_else(|| Error::Msg("No paths".into()))?;
+    let repo = Repository::discover(first)?;
+    let workdir = repo.workdir().ok_or_else(|| Error::Msg("Bare repository".into()))?.canonicalize()?;
+    let rels = paths
+        .iter()
+        .map(|p| {
+            // The item itself may be deleted: canonicalize its parent.
+            let parent = p.parent().unwrap_or(p).canonicalize()?;
+            let full = p.file_name().map_or(parent.clone(), |n| parent.join(n));
+            full.strip_prefix(&workdir)
+                .map(Path::to_path_buf)
+                .map_err(|_| Error::Msg(format!("{} is outside the repository", p.display())))
+        })
+        .collect::<Result<_>>()?;
+    Ok((repo, rels))
+}
+
+/// `git add -A -- paths`
+pub fn stage(paths: &[PathBuf]) -> Result<()> {
+    let (repo, rels) = repo_for(paths)?;
+    let mut idx = repo.index()?;
+    idx.add_all(&rels, IndexAddOption::DEFAULT, None)?;
+    idx.update_all(&rels, None)?;
+    idx.write()?;
+    Ok(())
+}
+
+/// `git reset -- paths`
+pub fn unstage(paths: &[PathBuf]) -> Result<()> {
+    let (repo, rels) = repo_for(paths)?;
+    unstage_rels(&repo, &rels)
+}
+
+fn unstage_rels(repo: &Repository, rels: &[PathBuf]) -> Result<()> {
+    match repo.head().and_then(|h| h.peel_to_commit()) {
+        Ok(head) => repo.reset_default(Some(head.as_object()), rels)?,
+        // No commits yet: unstaging means dropping from the index.
+        Err(_) => {
+            let mut idx = repo.index()?;
+            idx.remove_all(rels, None)?;
+            idx.write()?;
+        }
+    }
+    Ok(())
+}
+
+/// Restores `paths` to HEAD, staged changes included. Files Git doesn't
+/// track afterwards are moved to the Trash rather than deleted.
+pub fn discard(paths: &[PathBuf]) -> Result<()> {
+    let (repo, rels) = repo_for(paths)?;
+    unstage_rels(&repo, &rels)?;
+    if repo.head().is_ok() {
+        let mut co = CheckoutBuilder::new();
+        co.force();
+        for r in &rels {
+            co.path(r);
+        }
+        repo.checkout_head(Some(&mut co))?;
+    }
+    let mut opts = StatusOptions::new();
+    opts.include_untracked(true).recurse_untracked_dirs(false);
+    for r in &rels {
+        opts.pathspec(r);
+    }
+    let workdir = repo.workdir().unwrap_or(Path::new("/"));
+    let untracked: Vec<PathBuf> = repo
+        .statuses(Some(&mut opts))?
+        .iter()
+        .filter(|e| e.status().contains(Status::WT_NEW))
+        .filter_map(|e| e.path().ok().map(|p| workdir.join(p.trim_end_matches('/'))))
+        .collect();
+    if !untracked.is_empty() {
+        trash::delete_all(&untracked)?;
+    }
+    Ok(())
+}
+
+const MAX_DIFF: usize = 512 * 1024;
+
+/// Unified diff of `path` (file or folder) against HEAD, staged and unstaged
+/// changes together; untracked files show as added. Empty when unchanged.
+pub fn diff(path: &Path) -> Result<String> {
+    let (repo, rels) = repo_for(&[path.to_path_buf()])?;
+    let head = repo.head().ok().and_then(|h| h.peel_to_tree().ok());
+    let mut opts = DiffOptions::new();
+    opts.include_untracked(true).recurse_untracked_dirs(true).show_untracked_content(true);
+    if let Some(rel) = rels.first().filter(|r| !r.as_os_str().is_empty()) {
+        // Literal file paths (names may contain glob characters); folders match by prefix.
+        opts.pathspec(rel).disable_pathspec_match(!path.is_dir());
+    }
+    let d = repo.diff_tree_to_workdir_with_index(head.as_ref(), Some(&mut opts))?;
+    let mut out = String::new();
+    d.print(DiffFormat::Patch, |_, _, line| {
+        if matches!(line.origin(), '+' | '-' | ' ') {
+            out.push(line.origin());
+        }
+        out.push_str(&String::from_utf8_lossy(line.content()));
+        out.len() < MAX_DIFF
+    })
+    .or_else(|e| if out.len() >= MAX_DIFF { Ok(()) } else { Err(e) })?;
+    Ok(out)
+}
+
+/// Browser URL for `path` on the repository's remote (origin, else the first).
+pub fn remote_url(path: &Path) -> Result<Option<String>> {
+    let (repo, rels) = repo_for(&[path.to_path_buf()])?;
+    let remotes = repo.remotes()?;
+    let names: Vec<&str> = remotes.iter().filter_map(|r| r.ok().flatten()).collect();
+    let name = names.iter().find(|r| **r == "origin").or(names.first()).copied();
+    let Some(name) = name else { return Ok(None) };
+    let remote = repo.find_remote(name)?;
+    let Some(base) = remote.url().ok().and_then(web_base) else { return Ok(None) };
+    let rel = rels.first().map(|r| r.to_string_lossy().into_owned()).unwrap_or_default();
+    if rel.is_empty() {
+        return Ok(Some(base));
+    }
+    let branch = repo.head().ok().and_then(|h| h.shorthand().ok().map(str::to_owned)).unwrap_or_else(|| "HEAD".into());
+    let kind = if path.is_dir() { "tree" } else { "blob" };
+    Ok(Some(format!("{base}/{kind}/{branch}/{rel}")))
+}
+
+/// `git@host:o/r.git`, `ssh://git@host:22/o/r`, `https://u@host/o/r.git` → `https://host/o/r`.
+pub fn web_base(url: &str) -> Option<String> {
+    let url = url.trim().trim_end_matches('/');
+    let url = url.strip_suffix(".git").unwrap_or(url);
+    let (host, path) = if let Some(rest) = url.split_once("://").map(|(_, r)| r) {
+        let (auth, path) = rest.split_once('/')?;
+        let host = auth.rsplit('@').next()?;
+        // An ssh port isn't the web port.
+        let host = if url.starts_with("http") { host } else { host.split(':').next()? };
+        (host, path)
+    } else {
+        let (auth, path) = url.split_once(':')?;
+        (auth.rsplit('@').next()?, path)
+    };
+    if host.is_empty() || path.is_empty() || host.contains('/') {
+        return None;
+    }
+    let scheme = if url.starts_with("http://") { "http" } else { "https" };
+    Some(format!("{scheme}://{host}/{}", path.trim_start_matches('/')))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,5 +292,45 @@ mod tests {
 
         let i = info(d.path()).unwrap().unwrap();
         assert_eq!((i.ahead, i.behind, i.dirty), (Some(1), Some(0), 0));
+    }
+
+    #[test]
+    fn web_urls() {
+        for (i, o) in [
+            ("git@github.com:o/r.git", "https://github.com/o/r"),
+            ("ssh://git@github.com:22/o/r.git", "https://github.com/o/r"),
+            ("https://tok@github.com/o/r.git", "https://github.com/o/r"),
+            ("http://host:8080/o/r/", "http://host:8080/o/r"),
+        ] {
+            assert_eq!(web_base(i).as_deref(), Some(o));
+        }
+        assert_eq!(web_base("/local/path"), None);
+    }
+
+    #[test]
+    fn stage_unstage_discard_and_diff() {
+        let d = tempfile::tempdir().unwrap();
+        let repo = Repository::init(d.path()).unwrap();
+        let a = d.path().join("a");
+        fs::write(&a, "one\n").unwrap();
+        commit(&repo, "one");
+        fs::write(&a, "two\n").unwrap();
+        let new = d.path().join("new");
+        fs::write(&new, "n\n").unwrap();
+
+        let patch = diff(&a).unwrap();
+        assert!(patch.contains("-one\n+two\n"), "{patch}");
+        assert!(diff(d.path()).unwrap().contains("+n\n"));
+
+        stage(std::slice::from_ref(&a)).unwrap();
+        assert!(repo.status_file(Path::new("a")).unwrap().contains(Status::INDEX_MODIFIED));
+        unstage(std::slice::from_ref(&a)).unwrap();
+        assert_eq!(repo.status_file(Path::new("a")).unwrap(), Status::WT_MODIFIED);
+
+        stage(std::slice::from_ref(&a)).unwrap();
+        discard(std::slice::from_ref(&a)).unwrap();
+        assert_eq!(fs::read_to_string(&a).unwrap(), "one\n");
+        assert!(diff(&a).unwrap().is_empty());
+        assert!(new.exists());
     }
 }
