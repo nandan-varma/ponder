@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, GitBranch, LayoutGrid, List } from "lucide-react";
 import { useState } from "react";
+import { glyphs } from "../lib/keys";
 import { useListing } from "../lib/listing";
 import { ancestors, basename, tildify } from "../lib/path";
 import { useActiveTab, useStore } from "../lib/store";
@@ -50,14 +51,14 @@ export function FolderBar() {
         ).map(([v, Icon, label, key]) => (
           <button
             key={v}
-            title={label}
+            title={`${label}  ${glyphs(key)}`}
+            aria-label={label}
             aria-pressed={view === v}
             onClick={() => set({ view: v })}
             className={clsx(
               "grid h-6 w-7 place-items-center rounded-md transition-all duration-150",
               view === v ? "bg-raised text-fg shadow-sm" : "text-faint hover:text-fg",
             )}
-            data-shortcut={key}
           >
             <Icon size={14} />
           </button>

@@ -57,7 +57,7 @@ function EntryPreview({ entry }: { entry: Entry }) {
           <IconButton label="Quick Look" shortcut="space" onClick={() => run("file.quicklook")}>
             <Eye size={14} />
           </IconButton>
-          <IconButton label="Open in VS Code" shortcut="mod+shift+o" onClick={() => run("open.vscode")}>
+          <IconButton label="Open in Editor" shortcut="mod+shift+o" onClick={() => run("open.editor")}>
             <Code2 size={14} />
           </IconButton>
           <IconButton label="Copy path" shortcut="alt+mod+c" onClick={() => run("edit.copyPath")}>

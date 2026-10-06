@@ -73,6 +73,12 @@ export async function trashSelection() {
   st().select(next ? [next.path] : []);
 }
 
+/** Moves keyboard focus from the search field to the narrowed listing. */
+export function selectFirst() {
+  const first = useListing.getState().entries[0];
+  st().select(first ? [first.path] : []);
+}
+
 const goTo = (dir: () => Promise<string>) => async () => st().navigate(await dir());
 
 export const commands: Command[] = [
@@ -199,15 +205,6 @@ export const commands: Command[] = [
       const paths = selected().length ? selected() : [cwd()];
       await navigator.clipboard.writeText(paths.join("\n"));
       toast(paths.length === 1 ? `Copied ${paths[0]}` : `Copied ${paths.length} paths`);
-    },
-  },
-  {
-    id: "edit.selectFirst",
-    title: "Select First Item",
-    group: "Edit",
-    run: () => {
-      const first = useListing.getState().entries[0];
-      st().select(first ? [first.path] : []);
     },
   },
   {

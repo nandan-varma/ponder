@@ -189,11 +189,10 @@ export const useStore = create<State & Actions>()(
         // Seed frecency from the old newest-first list.
         return { ...rest, visits: Object.fromEntries(recent.map((p, i) => [p, { count: 1, last: now - i }])) } as never;
       },
-      partialize: ({ tabs, activeId, showHidden, view, sort, previewOpen, sidebarWidth, pinned, visits, ...s }) => ({
+      partialize: ({ tabs, activeId, showHidden, sort, previewOpen, sidebarWidth, pinned, visits, ...s }) => ({
         tabs: tabs.map((t) => ({ ...t, back: [], forward: [] })),
         activeId,
         showHidden,
-        view,
         sort,
         previewOpen,
         sidebarWidth,

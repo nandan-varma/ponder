@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { LoaderCircle, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type Hit, type LineHit } from "../lib/api";
-import { open, run } from "../lib/commands";
+import { open, selectFirst } from "../lib/commands";
 import { bump, rankHits } from "../lib/frecency";
 import { glyphs } from "../lib/keys";
 import { useListing } from "../lib/listing";
@@ -64,7 +64,7 @@ export function SearchField() {
 
   const toListing = () => {
     input.current?.blur();
-    run("edit.selectFirst");
+    selectFirst();
   };
   const reveal = ({ path, isDir }: Result) => {
     bump(path);
