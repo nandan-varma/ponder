@@ -71,6 +71,7 @@ export async function showContextMenu(onItem: boolean) {
         item("edit.copy"),
         item("edit.cut"),
         item("edit.copyPath"),
+        item("edit.copyName"),
         ...gitItems(),
       ]
     : [
