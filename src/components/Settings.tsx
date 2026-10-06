@@ -1,8 +1,10 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import clsx from "clsx";
-import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { Eye, FolderOpen, PanelLeft, RotateCcw, Settings2, TerminalSquare, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { COLUMNS, COLUMN_IDS, DEFAULT_COLUMNS, toggleColumn } from "../lib/columns";
+import type { SortKey } from "../lib/format";
 import { basename } from "../lib/path";
 import { useStore, type SectionId } from "../lib/store";
 import { SECTIONS } from "./Sidebar";
@@ -38,7 +40,7 @@ export function Settings() {
       onClose={close}
       onMouseDown={(e) => e.target === e.currentTarget && close()}
       aria-label="Settings"
-      className="m-auto w-[460px] max-w-[calc(100vw-32px)] rounded-2xl border border-stroke bg-popover p-0 text-fg shadow-2xl backdrop:bg-black/20 open:[animation:fade_150ms_ease-out]"
+      className="m-auto h-[min(720px,calc(100vh-48px))] w-[min(880px,calc(100vw-48px))] max-w-none rounded-2xl border border-stroke bg-popover p-0 text-fg shadow-2xl backdrop:bg-black/20 open:[animation:fade_150ms_ease-out]"
     >
       {open && <Body close={close} />}
     </dialog>
@@ -47,19 +49,38 @@ export function Settings() {
 
 function Body({ close }: { close: () => void }) {
   const s = useStore();
+  const [section, setSection] = useState<"appearance" | "files" | "sidebar" | "tools">("appearance");
   const custom = !EDITORS.includes(s.editor);
   const toggleIn = <T,>(list: T[], v: T, on: boolean) => (on ? list.filter((x) => x !== v) : [...list, v]);
+  const navigation = [
+    { id: "appearance", label: "Appearance", icon: Eye },
+    { id: "files", label: "Files & views", icon: FolderOpen },
+    { id: "sidebar", label: "Sidebar", icon: PanelLeft },
+    { id: "tools", label: "Developer tools", icon: TerminalSquare },
+  ] as const;
 
   return (
-    <div className="flex max-h-[80vh] flex-col">
-      <header className="flex h-11 shrink-0 items-center border-b border-stroke px-4">
-        <h2 className="flex-1 text-[13px] font-semibold">Settings</h2>
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex h-14 shrink-0 items-center border-b border-stroke px-5">
+        <Settings2 size={17} className="mr-2 text-muted" />
+        <h2 className="flex-1 text-[15px] font-semibold">Settings</h2>
         <button aria-label="Close" onClick={close} className="grid size-6 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg">
           <X size={13} />
         </button>
       </header>
-      <div className="overflow-y-auto px-4 pb-4">
-        <Group title="Appearance">
+      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+        <nav aria-label="Settings sections" className="flex shrink-0 gap-1 overflow-x-auto border-b border-stroke p-2 sm:w-48 sm:flex-col sm:border-b-0 sm:border-r sm:p-3">
+          {navigation.map(({ id, label, icon: Icon }) => (
+            <button key={id} onClick={() => setSection(id)} aria-current={section === id ? "page" : undefined}
+              className={clsx("flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition-colors", section === id ? "bg-accent-soft text-fg" : "text-muted hover:bg-hover hover:text-fg")}>
+              <Icon size={15} />{label}
+            </button>
+          ))}
+        </nav>
+        <main key={section} className="min-h-0 flex-1 overflow-y-auto px-5 pb-8 sm:px-8">
+        {section === "appearance" && <>
+        <PageTitle title="Appearance" description="Choose how Ponder looks on your desktop." />
+        <Group title="Window">
           <Row label="Theme" plain>
             <Segmented value={s.appearance} options={{ system: "System", light: "Light", dark: "Dark" }} onChange={(appearance) => s.set({ appearance })} />
           </Row>
@@ -69,9 +90,15 @@ function Body({ close }: { close: () => void }) {
           <Row label="Tint opacity">
             <Range value={s.tint} min={0.5} max={1.15} step={0.05} onChange={(tint) => s.set({ tint })} format={(v) => `${Math.round(v * 100)}%`} />
           </Row>
+          <Row label="Preview pane width" hint="The width used when the preview is open.">
+            <Range value={s.previewWidth} min={240} max={640} step={10} onChange={(previewWidth) => s.set({ previewWidth })} format={(v) => `${v}px`} />
+          </Row>
         </Group>
+        </>}
 
-        <Group title="Files">
+        {section === "files" && <>
+        <PageTitle title="Files & views" description="Set the default layout and how folders are listed." />
+        <Group title="Browsing">
           <Row label="Default view" plain>
             <Segmented value={s.defaultView} options={{ list: "List", grid: "Icons" }} onChange={(defaultView) => s.set({ defaultView, view: defaultView })} />
           </Row>
@@ -81,9 +108,30 @@ function Body({ close }: { close: () => void }) {
           <Row label="Folders first">
             <Switch checked={s.foldersFirst} onChange={(foldersFirst) => s.set({ foldersFirst })} />
           </Row>
+          <Row label="Show preview pane" hint="Shown when you launch Ponder.">
+            <Switch checked={s.previewOpen} onChange={(previewOpen) => s.set({ previewOpen })} />
+          </Row>
+          <Row label="Sort by" hint="Applies to the current folder and future folders.">
+            <select value={s.sort.key} onChange={(e) => s.set({ sort: { ...s.sort, key: e.target.value as SortKey } })} className={field}>
+              <option value="name">Name</option><option value="modified">Date modified</option><option value="created">Date created</option>
+              <option value="size">Size</option><option value="kind">Kind</option><option value="ext">Extension</option>
+            </select>
+          </Row>
+          <Row label="Sort ascending">
+            <Switch checked={s.sort.asc} onChange={(asc) => s.set({ sort: { ...s.sort, asc } })} />
+          </Row>
         </Group>
+        <Group title="List columns" action={<button onClick={() => s.set({ columns: DEFAULT_COLUMNS, columnWidths: {} })} className="flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-accent hover:bg-hover"><RotateCcw size={12} /> Reset</button>}>
+          <p className="px-4 py-2 text-[12px] text-muted">Name is always shown. Drag column headers in the list to reorder or resize them.</p>
+          {COLUMN_IDS.map((id) => <Row key={id} label={COLUMNS[id].label}>
+            <Switch checked={s.columns.includes(id)} onChange={() => s.set({ columns: toggleColumn(s.columns, id) })} />
+          </Row>)}
+        </Group>
+        </>}
 
-        <Group title="Tools">
+        {section === "tools" && <>
+        <PageTitle title="Developer tools" description="Choose the apps used when opening files and terminals." />
+        <Group title="Editor">
           <Row label="Editor">
             <select
               value={custom ? "" : s.editor}
@@ -101,15 +149,25 @@ function Body({ close }: { close: () => void }) {
               <input value={s.editor} placeholder="e.g. Sublime Text" onChange={(e) => s.set({ editor: e.target.value })} className={field} />
             </Row>
           )}
-          <Row label="Terminal shell">
+        </Group>
+        <Group title="Terminal">
+          <Row label="Shell" hint="Use an absolute path to an installed shell.">
             <input value={s.shell} spellCheck={false} onChange={(e) => s.set({ shell: e.target.value })} className={clsx(field, "font-mono")} />
           </Row>
           <Row label="Terminal font size">
             <Range value={s.terminalFontSize} min={9} max={20} step={1} onChange={(terminalFontSize) => s.set({ terminalFontSize })} format={(v) => `${v}px`} />
           </Row>
         </Group>
+        </>}
 
-        <Group title="Sidebar">
+        {section === "sidebar" && <>
+        <PageTitle title="Sidebar" description="Control what appears beside your files." />
+        <Group title="Layout">
+          <Row label="Sidebar width">
+            <Range value={s.sidebarWidth} min={160} max={400} step={10} onChange={(sidebarWidth) => s.set({ sidebarWidth })} format={(v) => `${v}px`} />
+          </Row>
+        </Group>
+        <Group title="Sections">
           {(Object.keys(SECTIONS) as SectionId[]).map((id) => {
             const on = !s.hiddenSections.includes(id);
             return (
@@ -118,6 +176,8 @@ function Body({ close }: { close: () => void }) {
               </Row>
             );
           })}
+        </Group>
+        {s.hiddenPlaces.length > 0 && <Group title="Hidden places">
           {s.hiddenPlaces.map((p) => (
             <Row key={p} plain label={<span className="text-muted">Hidden: {basename(p) || p}</span>}>
               <button onClick={() => s.set({ hiddenPlaces: s.hiddenPlaces.filter((x) => x !== p) })} className="rounded-md px-2 py-0.5 text-[12px] text-accent hover:bg-hover">
@@ -125,7 +185,9 @@ function Body({ close }: { close: () => void }) {
               </button>
             </Row>
           ))}
-        </Group>
+        </Group>}
+        </>}
+        </main>
       </div>
     </div>
   );
@@ -133,21 +195,25 @@ function Body({ close }: { close: () => void }) {
 
 const field = "h-7 w-44 rounded-md border border-stroke bg-hover px-2 text-[12px] text-fg outline-none focus-visible:border-accent/70";
 
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
+function PageTitle({ title, description }: { title: string; description: string }) {
+  return <div className="pb-2 pt-6"><h3 className="text-xl font-semibold">{title}</h3><p className="mt-1 text-[13px] text-muted">{description}</p></div>;
+}
+
+function Group({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="pt-4">
-      <h3 className="pb-1.5 text-[11px] font-medium text-faint">{title}</h3>
+    <section className="pt-5">
+      <div className="flex items-center justify-between pb-2"><h4 className="text-[12px] font-semibold text-muted">{title}</h4>{action}</div>
       <div className="divide-y divide-stroke rounded-xl border border-stroke bg-hover/40">{children}</div>
     </section>
   );
 }
 
 /** A <label> row focuses its control on click; button groups opt out with `plain`. */
-function Row({ label, plain, children }: { label: React.ReactNode; plain?: boolean; children: React.ReactNode }) {
+function Row({ label, hint, plain, children }: { label: React.ReactNode; hint?: string; plain?: boolean; children: React.ReactNode }) {
   const Tag = plain ? "div" : "label";
   return (
-    <Tag className="flex min-h-10 items-center gap-3 px-3 py-1.5 text-[13px]">
-      <span className="flex-1">{label}</span>
+    <Tag className="flex min-h-12 items-center gap-3 px-4 py-2 text-[13px]">
+      <span className="min-w-0 flex-1"><span className="block">{label}</span>{hint && <span className="block text-[11px] text-muted">{hint}</span>}</span>
       {children}
     </Tag>
   );
@@ -186,8 +252,8 @@ function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean
 function Range({ value, min, max, step, onChange, format }: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; format: (v: number) => string }) {
   return (
     <span className="flex items-center gap-2">
-      <input type="range" value={value} min={min} max={max} step={step} onChange={(e) => onChange(Number(e.target.value))} className="w-32 accent-accent" />
-      <span className="w-9 text-right text-[11px] text-muted tabular-nums">{format(value)}</span>
+      <input aria-label="Adjust value" type="range" value={value} min={min} max={max} step={step} onChange={(e) => onChange(Number(e.target.value))} className="w-28 accent-accent sm:w-36" />
+      <span className="w-12 text-right text-[11px] text-muted tabular-nums">{format(value)}</span>
     </span>
   );
 }
