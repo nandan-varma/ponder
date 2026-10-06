@@ -40,7 +40,7 @@ export function Settings() {
       onClose={close}
       onMouseDown={(e) => e.target === e.currentTarget && close()}
       aria-label="Settings"
-      className="m-auto h-[min(720px,calc(100vh-48px))] w-[min(880px,calc(100vw-48px))] max-w-none rounded-2xl border border-stroke bg-popover p-0 text-fg shadow-2xl backdrop:bg-black/20 open:[animation:fade_150ms_ease-out]"
+      className="m-auto h-[calc(100vh-32px)] w-[calc(100vw-32px)] max-w-none rounded-2xl border border-stroke bg-popover p-0 text-fg shadow-2xl backdrop:bg-black/20 open:[animation:fade_150ms_ease-out]"
     >
       {open && <Body close={close} />}
     </dialog>
@@ -90,9 +90,6 @@ function Body({ close }: { close: () => void }) {
           <Row label="Tint opacity">
             <Range value={s.tint} min={0.5} max={1.15} step={0.05} onChange={(tint) => s.set({ tint })} format={(v) => `${Math.round(v * 100)}%`} />
           </Row>
-          <Row label="Preview pane width" hint="The width used when the preview is open.">
-            <Range value={s.previewWidth} min={240} max={640} step={10} onChange={(previewWidth) => s.set({ previewWidth })} format={(v) => `${v}px`} />
-          </Row>
         </Group>
         </>}
 
@@ -110,6 +107,9 @@ function Body({ close }: { close: () => void }) {
           </Row>
           <Row label="Show preview pane" hint="Shown when you launch Ponder.">
             <Switch checked={s.previewOpen} onChange={(previewOpen) => s.set({ previewOpen })} />
+          </Row>
+          <Row label="Preview pane width">
+            <Range value={s.previewWidth} min={240} max={640} step={10} onChange={(previewWidth) => s.set({ previewWidth })} format={(v) => `${v}px`} />
           </Row>
           <Row label="Sort by" hint="Applies to the current folder and future folders.">
             <select value={s.sort.key} onChange={(e) => s.set({ sort: { ...s.sort, key: e.target.value as SortKey } })} className={field}>
