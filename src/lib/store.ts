@@ -143,6 +143,15 @@ export const SIDEBAR_WIDTH = { min: 170, max: 400 };
 export const PREVIEW_WIDTH = { min: 240, max: 720 };
 /** The file list keeps at least this much room; panes give way when the window is narrow. */
 const LIST_MIN = 280;
+/**
+ * The stored width after dragging a pane edge by `delta` px from `shown` (its rendered width,
+ * which a narrow window may clamp below `stored`). Shrinking stores what's shown; growing never
+ * lowers the stored preference, so a narrow window doesn't overwrite it.
+ */
+export function resizedWidth(stored: number, shown: number, delta: number, { min, max }: { min: number; max: number }) {
+  const next = Math.round(Math.min(max, Math.max(min, shown + delta)));
+  return delta < 0 ? next : Math.max(stored, next);
+}
 export const sidebarCss = (w: number) =>
   `clamp(${SIDEBAR_WIDTH.min}px, calc(100vw - ${LIST_MIN + PREVIEW_WIDTH.min}px), ${w}px)`;
 export const previewCss = (w: number, sidebar: number) =>
@@ -157,7 +166,7 @@ const PERSISTED = [
   "terminalFontSize", "hiddenSections", "collapsedSections", "hiddenPlaces", "placeOrder", "onboardingComplete",
 ] as const satisfies readonly (keyof State)[];
 type Persisted = Pick<State, (typeof PERSISTED)[number]>;
-const SECTIONS: SectionId[] = ["pinned", "places", "recent", "volumes"];
+const SECTION_IDS: SectionId[] = ["pinned", "places", "recent", "volumes"];
 const oneOf = <T,>(v: unknown, options: readonly T[], fallback: T) => (options.includes(v as T) ? (v as T) : fallback);
 const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const isTab = (t: unknown): t is Tab =>
@@ -172,7 +181,7 @@ export function sanitize(raw: unknown, d: State): Partial<State> {
   const out: Partial<Persisted> = {};
   for (const k of PERSISTED) {
     // Same JSON type as the default (array vs object included), else the default stands.
-    if (k in p && typeof p[k] === typeof d[k] && Array.isArray(p[k]) === Array.isArray(d[k])) Object.assign(out, { [k]: p[k] });
+    if (k in p && p[k] !== null && typeof p[k] === typeof d[k] && Array.isArray(p[k]) === Array.isArray(d[k])) Object.assign(out, { [k]: p[k] });
   }
   const tabs = (out.tabs ?? []).filter(isTab).map((t) => ({ id: t.id, path: t.path, back: [], forward: [] }));
   const columns = (out.columns ?? d.columns).filter((c): c is ColumnId => c in COLUMNS);
@@ -180,8 +189,14 @@ export function sanitize(raw: unknown, d: State): Partial<State> {
     k in COLUMNS && typeof v === "number" && Number.isFinite(v) ? [[k, clampWidth(k as ColumnId, v)]] : [],
   );
   const sort = out.sort && SORT_KEYS.includes(out.sort.key) ? { key: out.sort.key, asc: !!out.sort.asc } : d.sort;
+  const visits = Object.fromEntries(
+    Object.entries(out.visits ?? {}).filter(
+      ([, v]) => !!v && Number.isFinite(v.count) && Number.isFinite(v.last),
+    ),
+  ) as Visits;
   return {
     ...out,
+    visits,
     tabs,
     activeId: tabs.some((t) => t.id === out.activeId) ? out.activeId : (tabs[0]?.id ?? ""),
     columns: [...new Set(columns)],
@@ -198,8 +213,8 @@ export function sanitize(raw: unknown, d: State): Partial<State> {
     pinned: strings(out.pinned ?? d.pinned),
     hiddenPlaces: strings(out.hiddenPlaces ?? d.hiddenPlaces),
     placeOrder: strings(out.placeOrder ?? d.placeOrder),
-    hiddenSections: strings(out.hiddenSections ?? d.hiddenSections).filter((x): x is SectionId => SECTIONS.includes(x as SectionId)),
-    collapsedSections: strings(out.collapsedSections ?? d.collapsedSections).filter((x): x is SectionId => SECTIONS.includes(x as SectionId)),
+    hiddenSections: strings(out.hiddenSections ?? d.hiddenSections).filter((x): x is SectionId => SECTION_IDS.includes(x as SectionId)),
+    collapsedSections: strings(out.collapsedSections ?? d.collapsedSections).filter((x): x is SectionId => SECTION_IDS.includes(x as SectionId)),
   };
 }
 /** History isn't persisted; memoized so unchanged tabs keep their identity and skip a storage write. */

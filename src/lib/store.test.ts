@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { coalescedStorage, sanitize, SIDEBAR_WIDTH, useStore } from "./store";
+import { coalescedStorage, PREVIEW_WIDTH, resizedWidth, sanitize, SIDEBAR_WIDTH, useStore } from "./store";
 
 afterEach(() => vi.useRealTimers());
 
@@ -138,4 +138,23 @@ test("skips writes when no persisted field changed", () => {
   s.setItem("k", { state: { a: 1 }, version: 0 });
   vi.advanceTimersByTime(250);
   expect(setItem).toHaveBeenCalledOnce();
+});
+
+test("sanitize rejects null objects and malformed visits", () => {
+  const d = useStore.getState();
+  expect(sanitize({ visits: null }, d).visits).toEqual({});
+  expect(sanitize({ visits: { "/a": { count: 2, last: 5 }, "/b": "y", "/c": null } }, d).visits).toEqual({ "/a": { count: 2, last: 5 } });
+});
+
+test("every persisted field survives sanitize", () => {
+  const state = useStore.getState();
+  const persisted = useStore.persist.getOptions().partialize!(state) as object;
+  expect(Object.keys(sanitize(persisted, state)).sort()).toEqual(expect.arrayContaining(Object.keys(persisted).sort()));
+});
+
+test("dragging a clamped pane keeps the stored preference unless shrunk", () => {
+  // Stored 400, shown 300 in a narrow window.
+  expect(resizedWidth(400, 300, 20, PREVIEW_WIDTH)).toBe(400);
+  expect(resizedWidth(400, 300, -20, PREVIEW_WIDTH)).toBe(280);
+  expect(resizedWidth(300, 300, 50, PREVIEW_WIDTH)).toBe(350);
 });

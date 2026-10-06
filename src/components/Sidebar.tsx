@@ -11,7 +11,7 @@ import { PIN_ZONE } from "../lib/dropTarget";
 import { basename } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
 import { rankRecents } from "../lib/visits";
-import { sidebarCss, SIDEBAR_WIDTH, useActiveTab, useStore, type SectionId } from "../lib/store";
+import { resizedWidth, sidebarCss, SIDEBAR_WIDTH, useActiveTab, useStore, type SectionId } from "../lib/store";
 import { attempt, toast } from "../lib/toast";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -303,7 +303,8 @@ function Resizer() {
       className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize"
       onMouseDown={(e) => {
         e.preventDefault();
-        trackMouse((ev) => set({ sidebarWidth: Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, ev.clientX)) }));
+        const [x0, stored, shown] = [e.clientX, useStore.getState().sidebarWidth, e.currentTarget.parentElement!.offsetWidth];
+        trackMouse((ev) => set({ sidebarWidth: resizedWidth(stored, shown, ev.clientX - x0, SIDEBAR_WIDTH) }));
       }}
     />
   );

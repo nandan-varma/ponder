@@ -9,7 +9,7 @@ import { useListing } from "../lib/listing";
 import { extname } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
 import { hexRows, parseDelimited, prettyJson } from "../lib/preview";
-import { PREVIEW_WIDTH, previewCss, useStore } from "../lib/store";
+import { PREVIEW_WIDTH, previewCss, resizedWidth, useStore } from "../lib/store";
 import { attempt, toast } from "../lib/toast";
 import { FileIcon } from "./FileIcon";
 import { highlight, langLabel, langOf } from "../lib/highlight";
@@ -86,8 +86,8 @@ function Resizer() {
       className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize"
       onMouseDown={(e) => {
         e.preventDefault();
-        const right = e.currentTarget.parentElement!.getBoundingClientRect().right;
-        trackMouse((ev) => set({ previewWidth: Math.round(Math.min(PREVIEW_WIDTH.max, Math.max(PREVIEW_WIDTH.min, right - ev.clientX))) }));
+        const [x0, stored, shown] = [e.clientX, useStore.getState().previewWidth, e.currentTarget.parentElement!.offsetWidth];
+        trackMouse((ev) => set({ previewWidth: resizedWidth(stored, shown, x0 - ev.clientX, PREVIEW_WIDTH) }));
       }}
       onDoubleClick={() => set({ previewWidth: 320 })}
     />
