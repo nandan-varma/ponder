@@ -31,7 +31,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost icon: http://icon.localhost thumb: http://thumb.localhost data:; media-src 'self' asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost icon: http://icon.localhost; frame-src 'self' asset: http://asset.localhost; font-src 'self' asset: http://asset.localhost",
+      "csp": "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' asset: http://asset.localhost icon: http://icon.localhost thumb: http://thumb.localhost data:; media-src 'self' asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost icon: http://icon.localhost; frame-src 'self' asset: http://asset.localhost; font-src 'self' asset: http://asset.localhost",
       "assetProtocol": {
         "enable": true,
         "scope": [
