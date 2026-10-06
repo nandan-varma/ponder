@@ -15,5 +15,7 @@ export default defineConfig({
     hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
     watch: { ignored: ["**/src-tauri/**"] },
   },
+  // Shiki grammars are lazy chunks; the largest (cpp) is ~800 kB.
+  build: { chunkSizeWarningLimit: 1000 },
   test: { environment: "happy-dom" },
 });
