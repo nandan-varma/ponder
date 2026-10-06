@@ -128,6 +128,13 @@ async function discard() {
   if (ok) await gitAction(api.gitDiscard);
 }
 
+/** Copies the selection (or the current folder), one line per item, mapped by `as`. */
+async function copyTargets(as: (path: string) => string, noun: string) {
+  const lines = (selected().length ? selected() : [cwd()]).map(as);
+  await writeText(lines.join("\n"));
+  toast(lines.length === 1 ? `Copied ${lines[0]}` : `Copied ${lines.length} ${noun}`);
+}
+
 /** Sorts by `key`; choosing the current key again flips the direction. */
 const sortBy = (key: SortKey) => () => {
   const { sort, set } = st();
@@ -317,22 +324,14 @@ export const commands: Command[] = [
     title: "Copy Path",
     group: "Edit",
     shortcut: "alt+mod+c",
-    run: async () => {
-      const paths = selected().length ? selected() : [cwd()];
-      await writeText(paths.join("\n"));
-      toast(paths.length === 1 ? `Copied ${paths[0]}` : `Copied ${paths.length} paths`);
-    },
+    run: () => copyTargets((p) => p, "paths"),
   },
   {
     id: "edit.copyName",
     title: "Copy Name",
     group: "Edit",
     shortcut: "ctrl+mod+c",
-    run: async () => {
-      const names = (selected().length ? selected() : [cwd()]).map(basename);
-      await writeText(names.join("\n"));
-      toast(names.length === 1 ? `Copied ${names[0]}` : `Copied ${names.length} names`);
-    },
+    run: () => copyTargets(basename, "names"),
   },
   {
     id: "edit.selectAll",
@@ -364,12 +363,7 @@ export const commands: Command[] = [
     group: "Git",
     shortcut: "alt+shift+mod+c",
     enabled: () => git() !== null,
-    run: async () => {
-      const root = git()!.root;
-      const paths = (selected().length ? selected() : [cwd()]).map((p) => repoRelative(p, root) ?? p);
-      await writeText(paths.join("\n"));
-      toast(paths.length === 1 ? `Copied ${paths[0]}` : `Copied ${paths.length} paths`);
-    },
+    run: () => copyTargets((p) => repoRelative(p, git()!.root) ?? p, "paths"),
   },
   {
     id: "git.openRemote",
