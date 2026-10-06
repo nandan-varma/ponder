@@ -17,3 +17,18 @@ Developer-focused file manager for macOS. Tauri 2 + React 19 + TypeScript + Tail
 - Styling: use theme tokens from `styles.css` (`bg-card`, `bg-chrome`, `bg-popover`, `text-muted`, `border-stroke`, `bg-accent-soft`…), not raw colors. The window is transparent glass (WindowServer blur in `macos.rs::enable_glass`); surfaces must stay translucent.
 - Design goal is a fresh, modern dev tool — not a Finder clone.
 - Errors from commands are strings; surface them with `attempt()` / `toast()`.
+
+## Kanban
+Agents: take a card, work only in the files your card names (plus minimal glue), keep `npm run check` green, commit on your branch.
+
+### In progress
+- [native] Native macOS menu bar generated from `commands.ts`; Share menu (NSSharingServicePicker) for the selection; fix arrow keys while Quick Look panel is open; Open With submenu.
+- [search] Unify filter + search into one smart search: instant current-folder filter, ranked deep name search (extension/frecency/recency priors, e.g. pdf ≫ xml), streamed content search; perf first.
+- [shell] Settings window/page (appearance, glass blur, default view, hidden files, editor app, terminal shell, sidebar sections); sidebar customization (reorder/hide sections & places, drag-to-pin); stable Recents (no layout shift).
+
+### Next
+- [review] UI/UX + code-quality pass over everything above.
+
+### Roadmap (dropped for now)
+- ⌘K command palette (commands mode). Keep `commands.ts` as the single registry so it can return.
+- Column view, tags, batch rename, archive preview, git actions (stage/diff), split panes, Linux/Windows.
