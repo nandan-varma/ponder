@@ -24,6 +24,11 @@ export interface GitInfo {
   root: string;
   branch: string | null;
   status: Record<string, GitStatus>;
+  /** Changed files in the whole repository. */
+  dirty: number;
+  /** Commits ahead of / behind upstream; null without one. */
+  ahead: number | null;
+  behind: number | null;
 }
 
 export type GitStatus = "M" | "A" | "D" | "R" | "U" | "?";
@@ -78,6 +83,16 @@ export const api = {
   move: (paths: string[], dest: string) => invoke<string[]>("move_items", { paths, dest }),
   readText: (path: string, max = 256 * 1024) => invoke<TextPreview | null>("read_text", { path, max }),
   gitInfo: (dir: string) => invoke<GitInfo | null>("git_info", { dir }),
+  gitStage: (paths: string[]) => invoke<void>("git_stage", { paths }),
+  gitUnstage: (paths: string[]) => invoke<void>("git_unstage", { paths }),
+  /** Restores to HEAD; untracked files go to the Trash. */
+  gitDiscard: (paths: string[]) => invoke<void>("git_discard", { paths }),
+  /** Unified diff against HEAD (staged + unstaged); empty when unchanged. */
+  gitDiff: (path: string) => invoke<string>("git_diff", { path }),
+  /** The item's page on the repo's web remote, if it has one. */
+  gitRemoteUrl: (path: string) => invoke<string | null>("git_remote_url", { path }),
+  /** Native warning alert with a destructive `action` button. */
+  confirm: (message: string, info: string, action: string) => invoke<boolean>("confirm", { message, info, action }),
   /** Streams results to `onEvent`; starting another search cancels this one. */
   search: (root: string, query: string, onEvent: (e: SearchEvent) => void, limit = 60) => {
     const channel = new Channel<SearchEvent>();

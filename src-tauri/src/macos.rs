@@ -8,10 +8,11 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBitmapImageFileType, NSBitmapImageRep, NSColor, NSEvent, NSEventModifierFlags,
-    NSEventType, NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardWriting, NSSharingServicePicker,
-    NSTitlebarSeparatorStyle, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
-    NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowOrderingMode, NSWorkspace,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSAutoresizingMaskOptions, NSBitmapImageFileType,
+    NSBitmapImageRep, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSPasteboardTypeFileURL,
+    NSPasteboardWriting, NSSharingServicePicker, NSTitlebarSeparatorStyle, NSVisualEffectBlendingMode,
+    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowOrderingMode,
+    NSWorkspace,
 };
 use objc2_foundation::{
     NSArray, NSDictionary, NSFileManager, NSInteger, NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL,
@@ -314,4 +315,18 @@ pub fn set_blur(window: &NSWindow, radius: c_int) {
     if let (Some(set_blur), Some(conn)) = (set_blur, connection.filter(|c| *c != 0)) {
         unsafe { set_blur(conn, window.windowNumber() as c_int, radius) };
     }
+}
+
+/// Modal warning alert; true when the user picks `action` (the destructive button).
+pub fn confirm(mtm: MainThreadMarker, message: &str, info: &str, action: &str) -> bool {
+    let alert = NSAlert::new(mtm);
+    alert.setAlertStyle(NSAlertStyle::Warning);
+    alert.setMessageText(&NSString::from_str(message));
+    alert.setInformativeText(&NSString::from_str(info));
+    let destroy = alert.addButtonWithTitle(&NSString::from_str(action));
+    destroy.setHasDestructiveAction(true);
+    // Cancel is the default (Return) so a stray keypress can't destroy work.
+    destroy.setKeyEquivalent(&NSString::from_str(""));
+    alert.addButtonWithTitle(&NSString::from_str("Cancel")).setKeyEquivalent(&NSString::from_str("\r"));
+    alert.runModal() == NSAlertFirstButtonReturn
 }

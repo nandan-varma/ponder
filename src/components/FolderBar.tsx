@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, GitBranch, LayoutGrid, List } from "lucide-react";
 import { useRef, useState } from "react";
+import { gitTitle } from "../lib/git";
 import { glyphs } from "../lib/keys";
 import { useListing } from "../lib/listing";
 import { ancestors, basename, completePath, dirname, tildify, untildify } from "../lib/path";
@@ -34,11 +35,14 @@ export function FolderBar() {
 
       {git?.branch && (
         <span
-          title={`Git repository at ${tildify(git.root, home)}`}
-          className="flex h-6 max-w-40 shrink-0 items-center gap-1 rounded-md bg-accent-soft px-2 font-mono text-[11px] text-accent"
+          title={gitTitle(git, tildify(git.root, home))}
+          className="flex h-6 max-w-56 shrink-0 items-center gap-1 rounded-md bg-accent-soft px-2 font-mono text-[11px] text-accent"
         >
           <GitBranch size={11} className="shrink-0" />
           <span className="truncate">{git.branch}</span>
+          {git.dirty > 0 && <span className="shrink-0 text-muted">●{git.dirty}</span>}
+          {!!git.ahead && <span className="shrink-0">↑{git.ahead}</span>}
+          {!!git.behind && <span className="shrink-0">↓{git.behind}</span>}
         </span>
       )}
 

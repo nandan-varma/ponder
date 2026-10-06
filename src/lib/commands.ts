@@ -1,8 +1,9 @@
 import { downloadDir, desktopDir } from "@tauri-apps/api/path";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, isDir, type Entry } from "./api";
+import { repoRelative } from "./git";
 import { reload, useListing } from "./listing";
 import { basename, dirname } from "./path";
 import { useStore } from "./store";
@@ -12,7 +13,7 @@ import { canRedo, canUndo, record, recordTransfer, step } from "./undo";
 export interface Command {
   id: string;
   title: string;
-  group: "App" | "Go" | "File" | "Edit" | "View" | "Open" | "Window";
+  group: "App" | "Go" | "File" | "Edit" | "View" | "Git" | "Open" | "Window";
   shortcut?: string;
   /** Extra shortcuts that trigger the command but aren't displayed. */
   alt?: string[];
@@ -88,6 +89,26 @@ export async function trashSelection() {
 export function selectFirst() {
   const first = useListing.getState().entries[0];
   st().select(first ? [first.path] : []);
+}
+
+const git = () => useListing.getState().git;
+const changedSelection = () => selectedEntries().filter((e) => git()?.status[e.name]);
+const hasChanges = () => changedSelection().length > 0;
+
+async function gitAction(action: (paths: string[]) => Promise<void>) {
+  const paths = changedSelection().map((e) => e.path);
+  if ((await attempt(() => action(paths))) !== undefined) await reload();
+}
+
+async function discard() {
+  const items = changedSelection();
+  const what = items.length === 1 ? `“${items[0]!.name}”` : `${items.length} items`;
+  const ok = await api.confirm(
+    `Discard changes to ${what}?`,
+    "Edits are restored to the last commit and can't be recovered. Untracked files are moved to the Trash.",
+    "Discard Changes",
+  );
+  if (ok) await gitAction(api.gitDiscard);
 }
 
 const goTo = (dir: () => Promise<string>) => async () => st().navigate(await dir());
@@ -251,6 +272,35 @@ export const commands: Command[] = [
   { id: "view.preview", title: "Toggle Preview", group: "View", shortcut: "mod+shift+p", alt: ["mod+i"], run: () => st().toggle("previewOpen") },
   { id: "view.terminal", title: "Toggle Terminal", group: "View", shortcut: "ctrl+`", alt: ["mod+j"], run: () => st().toggle("terminalOpen") },
   { id: "view.reload", title: "Reload", group: "View", shortcut: "mod+r", run: () => reload() },
+
+  // Git
+  { id: "git.stage", title: "Stage", group: "Git", shortcut: "alt+mod+s", enabled: hasChanges, run: () => gitAction(api.gitStage) },
+  { id: "git.unstage", title: "Unstage", group: "Git", shortcut: "alt+shift+mod+s", enabled: hasChanges, run: () => gitAction(api.gitUnstage) },
+  { id: "git.discard", title: "Discard Changes…", group: "Git", enabled: hasChanges, run: discard },
+  {
+    id: "git.copyRelPath",
+    title: "Copy Repository-Relative Path",
+    group: "Git",
+    shortcut: "alt+shift+mod+c",
+    enabled: () => git() !== null,
+    run: async () => {
+      const root = git()!.root;
+      const paths = (selected().length ? selected() : [cwd()]).map((p) => repoRelative(p, root) ?? p);
+      await writeText(paths.join("\n"));
+      toast(paths.length === 1 ? `Copied ${paths[0]}` : `Copied ${paths.length} paths`);
+    },
+  },
+  {
+    id: "git.openRemote",
+    title: "Open on Remote",
+    group: "Git",
+    enabled: () => git() !== null,
+    run: async () => {
+      const url = await api.gitRemoteUrl(selected()[0] ?? cwd());
+      if (!url) return toast("This repository has no web remote", "error");
+      await openUrl(url);
+    },
+  },
 
   // Open
   { id: "open.editor", title: "Open in Editor", group: "Open", shortcut: "mod+shift+o", run: () => openIn(st().editor.trim() || "Visual Studio Code")() },

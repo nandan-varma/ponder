@@ -68,6 +68,7 @@ export async function showContextMenu(onItem: boolean) {
         item("edit.copy"),
         item("edit.cut"),
         item("edit.copyPath"),
+        ...gitItems(),
       ]
     : [
         item("file.newFolder"),
@@ -81,8 +82,16 @@ export async function showContextMenu(onItem: boolean) {
         item("view.terminal", "Toggle Built-in Terminal"),
         sep,
         item("view.hidden"),
+        ...gitItems(),
       ];
   await popupMenu(items);
+}
+
+/** Git submenu, only inside a repository. */
+function gitItems(): Item[] {
+  if (!useListing.getState().git) return [];
+  const ids = ["git.stage", "git.unstage", "git.discard", "git.copyRelPath", "git.openRemote"];
+  return [sep, { text: "Git", items: ids.filter((id) => command(id).enabled?.() !== false).map((id) => item(id)) }];
 }
 
 /** Shows a native context menu. Use this for every popup — see `materialize`. */
@@ -202,6 +211,7 @@ export async function installMenuBar() {
       },
       { text: "View", items: [...(await group("View")), sep, { item: "Fullscreen" }] },
       { text: "Go", items: await group("Go") },
+      { text: "Git", items: await group("Git") },
       windowMenu,
       help,
     ],
