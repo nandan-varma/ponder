@@ -1,13 +1,13 @@
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, GitBranch, LayoutGrid, List } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { glyphs } from "../lib/keys";
 import { useListing } from "../lib/listing";
-import { ancestors, basename, tildify } from "../lib/path";
+import { ancestors, basename, completePath, dirname, tildify, untildify } from "../lib/path";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { api, isDir } from "../lib/api";
 import { popupMenu, type Item } from "../lib/menu";
-import { attempt } from "../lib/toast";
+import { attempt, toast } from "../lib/toast";
 import { useActiveTab, useStore } from "../lib/store";
 import { SearchField } from "./Search";
 import { IconButton } from "./ui";
@@ -75,34 +75,15 @@ export function FolderBar() {
 
 function PathBar({ path, home }: { path: string; home: string }) {
   const { navigate, newTab } = useStore.getState();
-  const [editing, setEditing] = useState(false);
+  const editing = useStore((s) => s.pathEditing);
   // Inside home, the trail starts at `~`.
   const inHome = home !== "" && (path === home || path.startsWith(home + "/"));
   const crumbs = ancestors(path).filter((p) => !inHome || p.startsWith(home));
 
-  if (editing) {
-    return (
-      <input
-        autoFocus
-        defaultValue={tildify(path, home)}
-        spellCheck={false}
-        onBlur={() => setEditing(false)}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === "Escape") setEditing(false);
-          if (e.key === "Enter") {
-            const v = e.currentTarget.value.trim().replace(/^~(?=\/|$)/, home);
-            navigate(v.replace(/(.)\/+$/, "$1"));
-            setEditing(false);
-          }
-        }}
-        className="h-7 min-w-0 flex-[0_1_480px] rounded-lg bg-hover px-2.5 font-mono text-xs ring-1 ring-accent/60 outline-none select-text"
-      />
-    );
-  }
+  if (editing) return <PathField path={path} home={home} />;
 
   return (
-    <nav onDoubleClick={() => setEditing(true)} title="Double-click to type a path" className="ml-1 flex min-w-0 shrink items-center overflow-hidden">
+    <nav onDoubleClick={() => useStore.getState().set({ pathEditing: true })} title={`Double-click to type a path  ${glyphs("mod+shift+g")}`} className="ml-1 flex min-w-0 shrink items-center overflow-hidden">
       {crumbs.map((p, i) => {
         const last = i === crumbs.length - 1;
         return (
@@ -178,4 +159,78 @@ async function crumbMenu(path: string) {
     { item: "Separator" },
     { text: "Copy Path", action: () => void writeText(path) },
   ]);
+}
+
+/** Go to Folder: a typed path with Tab completion. A file path opens its folder with the file selected. */
+function PathField({ path, home }: { path: string; home: string }) {
+  const [matches, setMatches] = useState<string[]>([]);
+  const input = useRef<HTMLInputElement>(null);
+  const close = () => useStore.getState().set({ pathEditing: false });
+
+  const complete = async (el: HTMLInputElement) => {
+    const typed = el.value;
+    const cut = typed.lastIndexOf("/") + 1;
+    const dir = untildify(typed.slice(0, cut) || "/", home) || "/";
+    const entries = (await api.listDir(dir).catch(() => null)) ?? [];
+    if (el.value !== typed) return; // typed on meanwhile
+    const r = completePath(typed, entries.filter(isDir).map((e) => e.name).sort((a, b) => a.localeCompare(b)));
+    el.value = r.value;
+    setMatches(r.matches.length > 1 ? r.matches : []);
+  };
+
+  const go = async (typed: string) => {
+    const target = untildify(typed, home);
+    if (!target.startsWith("/")) return toast(`Not an absolute path: ${typed}`, "error");
+    const entry = await attempt(() => api.stat(target));
+    if (!entry) return;
+    close();
+    const { navigate } = useStore.getState();
+    if (isDir(entry)) navigate(target);
+    else navigate(dirname(target), target);
+  };
+
+  return (
+    <div className="relative flex min-w-0 flex-[0_1_480px]">
+      <input
+        ref={input}
+        autoFocus
+        defaultValue={tildify(path, home) + (path === "/" ? "" : "/")}
+        spellCheck={false}
+        aria-label="Go to folder"
+        onBlur={close}
+        onChange={() => setMatches([])}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Escape") close();
+          if (e.key === "Tab") {
+            e.preventDefault();
+            void complete(e.currentTarget);
+          }
+          if (e.key === "Enter") void go(e.currentTarget.value);
+        }}
+        className="h-7 w-full min-w-0 rounded-lg bg-hover px-2.5 font-mono text-xs ring-1 ring-accent/60 outline-none select-text"
+      />
+      {matches.length > 0 && (
+        <ul className="absolute top-8 left-0 z-30 max-h-64 w-full overflow-y-auto rounded-lg border border-stroke bg-popover p-1 font-mono text-xs shadow-lg">
+          {matches.map((m) => (
+            <li key={m}>
+              <button
+                // Keep focus in the field.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  const el = input.current!;
+                  el.value = el.value.slice(0, el.value.lastIndexOf("/") + 1) + m + "/";
+                  setMatches([]);
+                  el.focus();
+                }}
+                className="w-full truncate rounded-md px-2 py-1 text-left hover:bg-hover"
+              >
+                {m}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }

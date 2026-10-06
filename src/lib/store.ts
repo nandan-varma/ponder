@@ -42,6 +42,8 @@ interface State {
   /** Visited folders and opened files: Recent and search ranking (see `visits.ts`). */
   visits: Visits;
   settingsOpen: boolean;
+  /** The path bar is a text field (Go to Folder). */
+  pathEditing: boolean;
   /** Recently closed tabs, newest last, for ⇧⌘T. Session only. */
   closedTabs: Tab[];
 
@@ -155,6 +157,7 @@ export const useStore = create<State & Actions>()(
         visits: {},
         settingsOpen: false,
         closedTabs: [],
+        pathEditing: false,
         appearance: "system",
         blur: 24,
         tint: 1,

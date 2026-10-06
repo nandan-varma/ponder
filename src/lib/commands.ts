@@ -99,6 +99,7 @@ export const commands: Command[] = [
   { id: "go.home", title: "Home", group: "Go", shortcut: "mod+shift+h", run: () => st().navigate(st().home) },
   { id: "go.desktop", title: "Desktop", group: "Go", shortcut: "mod+shift+d", run: goTo(desktopDir) },
   { id: "go.downloads", title: "Downloads", group: "Go", shortcut: "alt+mod+l", run: goTo(downloadDir) },
+  { id: "go.folder", title: "Go to Folder…", group: "Go", shortcut: "mod+shift+g", alt: ["mod+l"], run: () => st().set({ pathEditing: true }) },
   {
     id: "go.search",
     title: "Search",
