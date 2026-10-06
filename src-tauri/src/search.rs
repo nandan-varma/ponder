@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
 use grep_regex::RegexMatcherBuilder;
@@ -100,14 +100,39 @@ impl Filters {
     }
 }
 
-/// Search state: a generation counter so stale searches abort, and the last walked index.
-/// Root, whether hidden entries were walked, build time and entries of the last walk.
-type Index = (PathBuf, bool, Instant, Arc<Vec<Item>>);
+/// One walk of a root, shared by every search of it: keystrokes during a cold walk
+/// join it instead of restarting it, and once finished it serves as the index.
+struct Walk {
+    root: PathBuf,
+    hidden: bool,
+    progress: Mutex<Progress>,
+    grew: Condvar,
+    quit: AtomicBool,
+}
 
+#[derive(Default)]
+struct Progress {
+    /// Entries so far; moved into `done` when the walk ends.
+    items: Vec<Item>,
+    /// When the walk ended, and all its entries.
+    done: Option<(Instant, Arc<Vec<Item>>)>,
+}
+
+impl Walk {
+    fn progress(&self) -> std::sync::MutexGuard<'_, Progress> {
+        self.progress.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    /// Still walking, or finished within the TTL.
+    fn fresh(&self) -> bool {
+        self.progress().done.as_ref().is_none_or(|(at, _)| at.elapsed() < INDEX_TTL)
+    }
+}
+
+/// Search state: a generation counter so stale searches abort, and the current walk.
 #[derive(Default)]
 pub struct Search {
     generation: AtomicU64,
-    index: Mutex<Option<Index>>,
+    index: Mutex<Option<Arc<Walk>>>,
 }
 
 impl Search {
@@ -117,15 +142,30 @@ impl Search {
     fn is_current(&self, g: u64) -> bool {
         self.generation.load(Ordering::SeqCst) == g
     }
-    fn cached(&self, root: &Path, hidden: bool) -> Option<Arc<Vec<Item>>> {
-        let mut guard = self.index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let (r, h, at, items) = guard.as_ref()?;
-        if r == root && *h == hidden && at.elapsed() < INDEX_TTL {
-            return Some(items.clone());
+    /// The walk of `root` in progress or cached, else a new one replacing (and stopping) the last.
+    fn walk(&self, root: &Path, hidden: bool) -> Arc<Walk> {
+        let mut guard = self.index.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(w) = guard.as_ref()
+            && w.root == root
+            && w.hidden == hidden
+            && w.fresh()
+        {
+            return w.clone();
         }
-        // A stale index of up to MAX_WALK paths is tens of MB; don't keep it until the next walk ends.
-        *guard = None;
-        None
+        if let Some(old) = guard.take() {
+            old.quit.store(true, Ordering::Relaxed);
+        }
+        let w = Arc::new(Walk {
+            root: root.to_path_buf(),
+            hidden,
+            progress: Mutex::default(),
+            grew: Condvar::new(),
+            quit: AtomicBool::new(false),
+        });
+        let walk = w.clone();
+        std::thread::spawn(move || collect(&walk));
+        *guard = Some(w.clone());
+        w
     }
 }
 
@@ -192,54 +232,29 @@ pub fn run(
 ) {
     let mut scorer = Scorer::new(query, filters);
     let mut scored = Vec::new();
-    let items = match search.cached(root, filters.hidden) {
-        Some(items) => {
-            scored.extend(items.iter().enumerate().filter_map(|(i, it)| Some((scorer.score(it)?, i))));
-            items
+    let walk = search.walk(root, filters.hidden);
+    // Score entries as the shared walk adds them; partial results every CHUNK on a cold walk.
+    let (mut seen, mut next_emit) = (0, CHUNK);
+    let items = loop {
+        let guard = walk.progress();
+        let (p, _) = walk
+            .grew
+            .wait_timeout_while(guard, Duration::from_millis(100), |p| p.done.is_none() && p.items.len() == seen)
+            .unwrap_or_else(PoisonError::into_inner);
+        if !search.is_current(g) {
+            return;
         }
-        None => {
-            // Directory reads are spread over cores; this thread scores and streams as items arrive.
-            let walker = WalkBuilder::new(root)
-                .hidden(!filters.hidden)
-                .git_ignore(true)
-                .filter_entry(|e| {
-                    // Directories only: a submodule's `.git` is a file and still findable.
-                    if !e.file_type().is_some_and(|t| t.is_dir()) {
-                        return true;
-                    }
-                    let name = e.file_name().to_string_lossy();
-                    !(SKIP_DIRS.contains(&name.as_ref()) || (e.depth() == 1 && name == "Library"))
-                })
-                .build_parallel();
-            let quit = AtomicBool::new(false);
-            let (tx, rx) = mpsc::channel::<Item>();
-            let walked = std::thread::scope(|s| {
-                s.spawn(|| walk(walker, root, tx, &quit));
-                let mut items = Vec::new();
-                for item in &rx {
-                    if let Some(s) = scorer.score(&item) {
-                        scored.push((s, items.len()));
-                    }
-                    items.push(item);
-                    if items.len() == MAX_WALK {
-                        break;
-                    }
-                    if items.len() % CHUNK == 0
-                        && (!search.is_current(g)
-                            || !emit(Event::Names { hits: scorer.top(root, &items, &mut scored, limit), done: false }))
-                    {
-                        quit.store(true, Ordering::Relaxed);
-                        return None;
-                    }
-                }
-                quit.store(true, Ordering::Relaxed);
-                Some(items)
-            });
-            let Some(items) = walked else { return };
-            let items = Arc::new(items);
-            *search.index.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
-                Some((root.to_path_buf(), filters.hidden, Instant::now(), items.clone()));
-            items
+        let items: &[Item] = p.done.as_ref().map_or(&p.items, |(_, all)| all);
+        scored.extend(items[seen..].iter().enumerate().filter_map(|(i, it)| Some((scorer.score(it)?, seen + i))));
+        seen = items.len();
+        if let Some((_, all)) = &p.done {
+            break all.clone();
+        }
+        if seen >= next_emit {
+            next_emit = seen + CHUNK;
+            if !emit(Event::Names { hits: scorer.top(root, items, &mut scored, limit), done: false }) {
+                return;
+            }
         }
     };
     if !search.is_current(g) || !emit(Event::Names { hits: scorer.top(root, &items, &mut scored, limit), done: true }) {
@@ -249,6 +264,45 @@ pub fn run(
         return;
     }
     emit(Event::Done);
+}
+
+/// Runs the walk for `w`, appending entries to its progress until done, MAX_WALK or `quit`.
+fn collect(w: &Walk) {
+    // Directory reads are spread over cores; this thread batches entries into the shared progress.
+    let walker = WalkBuilder::new(&w.root)
+        .hidden(!w.hidden)
+        .git_ignore(true)
+        .filter_entry(|e| {
+            // Directories only: a submodule's `.git` is a file and still findable.
+            if !e.file_type().is_some_and(|t| t.is_dir()) {
+                return true;
+            }
+            let name = e.file_name().to_string_lossy();
+            !(SKIP_DIRS.contains(&name.as_ref()) || (e.depth() == 1 && name == "Library"))
+        })
+        .build_parallel();
+    let (tx, rx) = mpsc::channel::<Item>();
+    std::thread::scope(|s| {
+        s.spawn(|| walk(walker, &w.root, tx, &w.quit));
+        while let Ok(first) = rx.recv() {
+            let mut p = w.progress();
+            p.items.push(first);
+            let room = MAX_WALK.saturating_sub(p.items.len());
+            p.items.extend(rx.try_iter().take(room));
+            let full = p.items.len() >= MAX_WALK;
+            drop(p);
+            w.grew.notify_all();
+            if full {
+                break;
+            }
+        }
+        w.quit.store(true, Ordering::Relaxed);
+    });
+    let mut p = w.progress();
+    let items = std::mem::take(&mut p.items);
+    p.done = Some((Instant::now(), Arc::new(items)));
+    drop(p);
+    w.grew.notify_all();
 }
 
 /// Sends every entry under `root` (excluding it) until the receiver hangs up or `quit` is set.
@@ -505,6 +559,17 @@ mod tests {
             .sum();
         let threads = std::thread::available_parallelism().unwrap().get();
         assert!((CONTENT_MAX_HITS..CONTENT_MAX_HITS + threads * HITS_PER_FILE).contains(&n), "{n}");
+    }
+
+    #[test]
+    fn searches_of_one_root_share_the_walk() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let s = Search::default();
+        let first = s.walk(a.path(), false);
+        assert!(Arc::ptr_eq(&first, &s.walk(a.path(), false)));
+        let other = s.walk(b.path(), false);
+        assert!(!Arc::ptr_eq(&first, &other));
+        assert!(first.quit.load(Ordering::Relaxed));
     }
 
     #[test]

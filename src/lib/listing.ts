@@ -143,6 +143,7 @@ export function useDirectorySync() {
     const unlisten = listen<string>("fs-change", (e) => e.payload === id && void reload(path));
     return () => {
       void unlisten.then((f) => f());
+      void api.unwatch(id).catch(() => {});
     };
   }, [path]);
 

@@ -269,6 +269,11 @@ fn watch(app: AppHandle, watchers: State<watch::Watchers>, id: String, path: Str
     watchers.watch(app, id, Path::new(&path))
 }
 
+#[tauri::command]
+fn unwatch(watchers: State<watch::Watchers>, id: String) {
+    watchers.unwatch(&id);
+}
+
 #[cfg(target_os = "macos")]
 #[tauri::command]
 fn quick_look(
@@ -344,8 +349,16 @@ async fn drag_icon(app: AppHandle, path: String) -> Result<String> {
     blocking(move || {
         std::fs::create_dir_all(&dir)?;
         let png = macos::icon_png(&path, 64.0).ok_or_else(|| Error::Msg("no icon".into()))?;
-        let out = dir.join("drag-icon.png");
-        std::fs::write(&out, png)?;
+        // One file per icon (files share one per extension), so concurrent drags never
+        // overwrite each other's image; written aside and renamed in so readers never see half a PNG.
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        icon_cache_key(Path::new(&path), 64).hash(&mut h);
+        let out = dir.join(format!("drag-icon-{:016x}.png", h.finish()));
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let tmp = out.with_extension(format!("{}.tmp", N.fetch_add(1, Ordering::Relaxed)));
+        std::fs::write(&tmp, png)?;
+        std::fs::rename(&tmp, &out)?;
         Ok(out.to_string_lossy().into_owned())
     })
     .await
@@ -508,6 +521,7 @@ pub fn run() {
             git_remote_url,
             search,
             watch,
+            unwatch,
             #[cfg(target_os = "macos")]
             quick_look,
             #[cfg(target_os = "macos")]

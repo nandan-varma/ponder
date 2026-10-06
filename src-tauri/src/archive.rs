@@ -55,7 +55,10 @@ fn add_path(writer: &mut zip::ZipWriter<BufWriter<File>>, path: &Path, relative:
         return Err(Error::Msg(format!("Cannot archive symbolic link: {}", path.display())));
     }
     let name = relative.to_string_lossy().replace('\\', "/");
-    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    use std::os::unix::fs::PermissionsExt;
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .unix_permissions(meta.permissions().mode() & 0o777);
     if meta.is_dir() {
         writer.add_directory(format!("{name}/"), options).map_err(zip_error)?;
         for child in fs::read_dir(path)? {
@@ -97,19 +100,31 @@ pub fn extract(path: &Path) -> Result<PathBuf> {
     let dest = unique_path(parent, &stem, "");
     fs::create_dir(&dest)?;
     let result = (|| {
+        use std::os::unix::fs::PermissionsExt;
+        // Folder modes are applied last: a read-only folder would refuse its own children.
+        let mut dir_modes = Vec::new();
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).map_err(zip_error)?;
             let relative = entry.enclosed_name().ok_or_else(|| Error::Msg("Unsafe archive path".into()))?;
             let target = dest.join(relative);
+            // Only rwx bits: setuid/setgid from an untrusted archive are dropped.
+            let mode = entry.unix_mode().map(|m| m & 0o777);
             if entry.is_dir() {
                 fs::create_dir_all(&target)?;
+                dir_modes.extend(mode.map(|m| (target, m)));
             } else {
                 if let Some(parent) = target.parent() {
                     fs::create_dir_all(parent)?;
                 }
                 let mut output = OpenOptions::new().write(true).create_new(true).open(&target)?;
                 io::copy(&mut entry, &mut output)?;
+                if let Some(m) = mode {
+                    output.set_permissions(fs::Permissions::from_mode(m))?;
+                }
             }
+        }
+        for (dir, m) in dir_modes.into_iter().rev() {
+            fs::set_permissions(dir, fs::Permissions::from_mode(m))?;
         }
         Ok(())
     })();
@@ -133,6 +148,21 @@ mod tests {
         let extracted = extract(&archive).unwrap();
         assert_eq!(extracted.file_name().unwrap(), "notes 2");
         assert_eq!(fs::read_to_string(extracted.join("notes/a.txt")).unwrap(), "hello");
+    }
+
+    #[test]
+    fn round_trip_keeps_unix_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("bin");
+        fs::create_dir(&src).unwrap();
+        let tool = src.join("tool");
+        fs::write(&tool, "#!/bin/sh").unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        let zip = compress(std::slice::from_ref(&src), d.path()).unwrap();
+        let out = extract(&zip).unwrap();
+        let mode = fs::metadata(out.join("bin/tool")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o755);
     }
 
     #[test]
