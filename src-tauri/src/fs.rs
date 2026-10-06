@@ -282,7 +282,9 @@ fn copy_with_progress(
         }
         let mut input = fs::File::open(from)?;
         let mut output = fs::OpenOptions::new().write(true).create_new(true).open(to)?;
-        let mut buf = [0u8; 1024 * 1024];
+        // On the heap: a stack array would be reserved in every recursion frame and overflow
+        // the blocking pool's 2 MiB stacks a few folders deep. Small files get small buffers.
+        let mut buf = vec![0u8; (meta.len() as usize).clamp(1, 1024 * 1024)];
         progress.current = from.to_string_lossy().into_owned();
         loop {
             if cancelled() {
@@ -462,8 +464,18 @@ fn move_one(src: &Path, to: &Path) -> Result<()> {
             return Ok(());
         }
     }
-    // Cross-volume: an exclusive copy keeps a newly appeared target intact.
-    copy_recursive(src, to)?;
+    copy_then_remove(src, to)
+}
+
+/// Cross-volume move: an exclusive copy keeps a newly appeared target intact, and a
+/// failed copy is cleaned up so the source stays the only copy.
+fn copy_then_remove(src: &Path, to: &Path) -> Result<()> {
+    if let Err(err) = copy_recursive(src, to) {
+        if !matches!(&err, Error::Io(e) if e.kind() == std::io::ErrorKind::AlreadyExists) {
+            remove_partial(to)?;
+        }
+        return Err(err);
+    }
     if fs::symlink_metadata(src)?.is_dir() {
         fs::remove_dir_all(src)?
     } else {
@@ -582,6 +594,44 @@ mod tests {
         fs::write(d.path().join("a 2.txt"), "").unwrap();
         assert_eq!(unique_path(d.path(), "a.txt"), d.path().join("a 3.txt"));
         assert_eq!(unique_path(d.path(), "b.txt"), d.path().join("b.txt"));
+    }
+
+    #[test]
+    fn streamed_copy_of_deep_tree_fits_a_small_stack() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("src");
+        let deep = (0..16).fold(src.clone(), |p, i| p.join(i.to_string()));
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("f"), "x").unwrap();
+        let dest = d.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+        // The size of tokio's blocking pool threads, which run transfers.
+        let out = std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(move || transfer_with_progress(&[src], &dest, false, |_| Resolve::Keep, |_| {}, || false, true))
+            .unwrap()
+            .join()
+            .unwrap()
+            .unwrap();
+        assert_eq!(out.created.len(), 1);
+    }
+
+    #[test]
+    fn failed_cross_volume_move_leaves_no_partial_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("src");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("a"), "a").unwrap();
+        let locked = src.join("b");
+        fs::write(&locked, "b").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let to = d.path().join("to");
+        let result = copy_then_remove(&src, &to);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(result.is_err());
+        assert!(!to.exists());
+        assert!(src.join("a").exists());
     }
 
     #[test]
