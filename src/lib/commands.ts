@@ -11,7 +11,7 @@ import { attempt, toast } from "./toast";
 export interface Command {
   id: string;
   title: string;
-  group: "Go" | "File" | "Edit" | "View" | "Open" | "Window";
+  group: "App" | "Go" | "File" | "Edit" | "View" | "Open" | "Window";
   shortcut?: string;
   /** Extra shortcuts that trigger the command but aren't displayed. */
   alt?: string[];
@@ -241,7 +241,7 @@ export const commands: Command[] = [
   },
 
   // Window
-  { id: "window.settings", title: "Settings…", group: "Window", shortcut: "mod+,", run: () => st().set({ settingsOpen: true }) },
+  { id: "app.settings", title: "Settings…", group: "App", shortcut: "mod+,", run: () => st().set({ settingsOpen: true }) },
   { id: "window.newTab", title: "New Tab", group: "Window", shortcut: "mod+t", run: () => st().newTab() },
   { id: "window.closeTab", title: "Close Tab", group: "Window", shortcut: "mod+w", run: () => (st().tabs.length > 1 ? st().closeTab() : getCurrentWindow().close()) },
   { id: "window.nextTab", title: "Next Tab", group: "Window", shortcut: "ctrl+tab", alt: ["mod+shift+]"], run: () => st().cycleTab(1) },

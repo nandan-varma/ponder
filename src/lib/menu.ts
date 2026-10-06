@@ -47,9 +47,7 @@ export async function showContextMenu(onItem: boolean) {
         item("file.open"),
         item("file.quicklook"),
         sep,
-        item("open.vscode"),
-        item("open.cursor"),
-        item("open.zed"),
+        item("open.editor"),
         item("open.finder"),
         ...(await openWith()),
         item("file.share"),
@@ -69,7 +67,7 @@ export async function showContextMenu(onItem: boolean) {
         item("edit.paste", cut ? "Move Items Here" : "Paste"),
         item("edit.copyPath", "Copy Folder Path"),
         sep,
-        item("open.vscode"),
+        item("open.editor"),
         item("open.terminal"),
         item("view.terminal", "Toggle Built-in Terminal"),
         sep,
@@ -130,7 +128,7 @@ export async function installMenuBar() {
     items: [
       {
         text: "Ponder",
-        items: [{ item: { About: null } }, sep, { item: "Services" }, sep, { item: "Hide" }, { item: "HideOthers" }, { item: "ShowAll" }, sep, { item: "Quit" }],
+        items: [{ item: { About: null } }, sep, ...(await group("App")), sep, { item: "Services" }, sep, { item: "Hide" }, { item: "HideOthers" }, { item: "ShowAll" }, sep, { item: "Quit" }],
       },
       { text: "File", items: [...(await group("File")), sep, ...(await group("Open"))] },
       {
