@@ -11,8 +11,9 @@
 
   --color-base: hsl(var(--hue) var(--sat) var(--base-l));
   --color-fg: hsl(var(--hue) var(--sat) var(--fg-l));
-  --color-muted: color-mix(in srgb, var(--color-fg) 62%, transparent);
-  --color-faint: color-mix(in srgb, var(--color-fg) 38%, transparent);
+  --color-muted: color-mix(in srgb, var(--color-fg) 66%, transparent);
+  /* Lowest-emphasis text; tuned to stay ≥4.5:1 on the nominal card in both themes. */
+  --color-faint: color-mix(in srgb, var(--color-fg) 50%, transparent);
   --color-stroke: color-mix(in srgb, var(--color-fg) 8%, transparent);
   --color-hover: color-mix(in srgb, var(--color-fg) 6%, transparent);
   --color-raised: color-mix(in srgb, var(--color-fg) 9%, transparent);
@@ -50,7 +51,9 @@
     --base-l: 96%;
     --card-l: 99%;
     --fg-l: 14%;
-    --color-accent: hsl(211 92% 50%);
+    --color-accent: hsl(211 92% 45%);
+    --color-muted: color-mix(in srgb, var(--color-fg) 72%, transparent);
+    --color-faint: color-mix(in srgb, var(--color-fg) 63%, transparent);
     --color-git-m: #b07809;
     --color-git-a: #1f883d;
     --color-git-d: #cf222e;

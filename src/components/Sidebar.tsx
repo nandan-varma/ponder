@@ -245,14 +245,11 @@ function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dro
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: path });
   const { navigate, togglePin } = useStore.getState();
   return (
-    <button
+    <div
       ref={setNodeRef}
-      {...attributes}
-      {...listeners}
       style={{ transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined, transition }}
       data-drop={path}
       title={path}
-      onClick={() => navigate(path)}
       onContextMenu={(e) => {
         e.preventDefault();
         void itemMenu(section, path);
@@ -264,38 +261,35 @@ function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dro
         isDragging && "relative z-10 bg-raised shadow-lg",
       )}
     >
-      <Icon size={15} strokeWidth={1.75} className={clsx("shrink-0", active ? "text-accent" : "text-faint group-hover:text-muted")} />
-      <span className="min-w-0 flex-1 truncate">{name}</span>
+      <button {...attributes} {...listeners} onClick={() => navigate(path)} className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left">
+        <Icon size={15} strokeWidth={1.75} className={clsx("shrink-0", active ? "text-accent" : "text-faint group-hover:text-muted")} />
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+      </button>
       {ejectable && (
-        <span
-          role="button"
+        <button
+          type="button"
           aria-label={`Eject ${name}`}
           title="Eject"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
+          onClick={() => {
             void eject(path, name);
           }}
-          className="grid size-5 place-items-center rounded-md text-faint opacity-60 group-hover:opacity-100 hover:text-fg"
+          className="grid size-5 place-items-center rounded-md text-faint opacity-60 group-hover:opacity-100 hover:text-fg focus-visible:opacity-100"
         >
           <Eject size={11} />
-        </span>
+        </button>
       )}
       {section === "pinned" && (
-        <span
-          role="button"
-          aria-label="Unpin"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            togglePin(path);
-          }}
-          className="grid size-5 place-items-center rounded-md text-faint opacity-0 group-hover:opacity-100 hover:text-fg"
+        <button
+          type="button"
+          aria-label={`Unpin ${name}`}
+          title="Unpin"
+          onClick={() => togglePin(path)}
+          className="grid size-5 place-items-center rounded-md text-faint opacity-0 group-hover:opacity-100 hover:text-fg focus-visible:opacity-100"
         >
           <Pin size={11} className="fill-current" />
-        </span>
+        </button>
       )}
-    </button>
+    </div>
   );
 }
 

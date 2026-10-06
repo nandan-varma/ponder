@@ -204,13 +204,25 @@ function Row({ label, hint, plain, children }: { label: React.ReactNode; hint?: 
 }
 
 function Segmented<T extends string>({ value, options, onChange }: { value: T; options: Record<T, string>; onChange: (v: T) => void }) {
+  const keys = Object.keys(options) as T[];
+  // Radio-group keys: arrows move the selection and focus together; only the checked option is tabbable.
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const i = (keys.indexOf(value) + step + keys.length) % keys.length;
+    onChange(keys[i]!);
+    (e.currentTarget.children[i] as HTMLElement | undefined)?.focus();
+  };
   return (
-    <div role="radiogroup" className="flex rounded-lg bg-hover p-0.5">
-      {(Object.keys(options) as T[]).map((k) => (
+    <div role="radiogroup" onKeyDown={onKeyDown} className="flex rounded-lg bg-hover p-0.5">
+      {keys.map((k) => (
         <button
           key={k}
           role="radio"
           aria-checked={value === k}
+          tabIndex={value === k ? 0 : -1}
           onClick={() => onChange(k)}
           className={clsx("rounded-md px-2.5 py-0.5 text-[12px] transition-colors", value === k ? "bg-raised text-fg shadow-sm" : "text-muted hover:text-fg")}
         >

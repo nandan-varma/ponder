@@ -60,7 +60,14 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
         onMouseDown={backgroundMouseDown}
         onContextMenu={backgroundContextMenu}
       >
-        <div style={{ height: virtual.getTotalSize() }} className="relative" onMouseDown={backgroundMouseDown}>
+        <div
+          role="listbox"
+          aria-label="Files"
+          aria-multiselectable
+          style={{ height: virtual.getTotalSize() }}
+          className="relative"
+          onMouseDown={backgroundMouseDown}
+        >
           {virtual.getVirtualItems().map((v) => {
             const entry = entries[v.index]!;
             const isSel = selected.has(entry.path);
@@ -68,6 +75,9 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
               <Row
                 key={entry.path}
                 entry={entry}
+                index={v.index}
+                count={entries.length}
+                tabbable={entry.path === cursor || (!cursor && v.index === 0)}
                 top={v.start}
                 cols={cols}
                 template={template}
@@ -258,8 +268,14 @@ const Row = memo(function Row({
   git,
   cols,
   template,
+  index,
+  count,
+  tabbable,
 }: {
   entry: Entry;
+  index: number;
+  count: number;
+  tabbable: boolean;
   top: number;
   cols: ColumnId[];
   template: string;
@@ -277,6 +293,15 @@ const Row = memo(function Row({
   return (
     <div
       data-path={entry.path}
+      role="option"
+      aria-label={entry.name}
+      aria-selected={selected}
+      aria-posinset={index + 1}
+      aria-setsize={count}
+      tabIndex={tabbable ? 0 : -1}
+      onFocus={() => {
+        if (!selected) useStore.getState().select([entry.path]);
+      }}
       data-drop={folder ? entry.path : undefined}
       onMouseDown={(e) => itemMouseDown(e, entry)}
       onContextMenu={(e) => itemContextMenu(e, entry)}
