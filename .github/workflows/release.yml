@@ -37,13 +37,14 @@ jobs:
           node-version: '24'
           cache: npm
       - run: node scripts/check-release.mjs
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-          components: clippy, rustfmt
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install
+      # Restore master's Native checks cache; tag-scoped caches are unreadable by later tags.
       - uses: Swatinem/rust-cache@v2.9.2
         with:
           workspaces: src-tauri -> target
+          shared-key: macos
+          save-if: false
       - run: npm ci --no-audit --no-fund
       - run: npm run check
       - name: Prepare notarization key

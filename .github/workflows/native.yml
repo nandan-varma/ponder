@@ -27,12 +27,13 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2.9.2
         with:
           workspaces: src-tauri -> target
+          shared-key: macos
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Check Rust
         working-directory: src-tauri
         run: |
