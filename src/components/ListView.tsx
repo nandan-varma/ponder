@@ -1,7 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { closestCenter, DndContext, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, horizontalListSortingStrategy, SortableContext, useSortable } from "@dnd-kit/sortable";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { isDir, type Entry, type GitStatus } from "../lib/api";
@@ -15,7 +15,7 @@ import { rowHeight, useStore } from "../lib/store";
 import { FileIcon } from "./FileIcon";
 import { GitBadge } from "./GitBadge";
 import { RenameInput } from "./RenameInput";
-import { Splitter } from "./ui";
+import { Splitter, useSortSensors } from "./ui";
 
 export function ListView({ dropTarget }: { dropTarget: string | null }) {
   const entries = useListing((s) => s.entries);
@@ -162,7 +162,7 @@ function showColumnMenu(e: React.MouseEvent) {
 
 function Header({ cols, template, scrolled }: { cols: ColumnId[]; template: string; scrolled: boolean }) {
   const set = useStore((s) => s.set);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useSortSensors();
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
     set({ columns: arrayMove(cols, cols.indexOf(active.id as ColumnId), cols.indexOf(over.id as ColumnId)) });

@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { useEffect, useRef } from "react";
 import { glyphs } from "../lib/keys";
 
@@ -134,4 +135,9 @@ export function Splitter({
       {...pointer}
     />
   );
+}
+
+/** dnd-kit sensors for sortable chrome: a small activation distance keeps plain clicks as clicks. */
+export function useSortSensors() {
+  return useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
 }

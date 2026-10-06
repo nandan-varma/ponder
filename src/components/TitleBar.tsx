@@ -1,4 +1,4 @@
-import { closestCenter, DndContext, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dnd-kit/sortable";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import clsx from "clsx";
@@ -8,7 +8,7 @@ import { useDropTarget } from "../lib/dnd";
 import { popupMenu, type Item } from "../lib/menu";
 import { basename } from "../lib/path";
 import { useStore, type Tab } from "../lib/store";
-import { IconButton } from "./ui";
+import { IconButton, useSortSensors } from "./ui";
 
 /** Window chrome: tabs live here, beside the traffic lights, like a browser. */
 export function TitleBar() {
@@ -20,8 +20,7 @@ export function TitleBar() {
   const terminalOpen = useStore((s) => s.terminalOpen);
   const { newTab, toggle, moveTab } = useStore.getState();
   const dropTarget = useDropTarget();
-  // A small activation distance keeps plain clicks as clicks.
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useSortSensors();
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (over && active.id !== over.id)
       moveTab(
