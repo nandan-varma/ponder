@@ -1,6 +1,8 @@
 import {
+  IconMenuItem,
   Menu,
   MenuItem,
+  PredefinedMenuItem,
   Submenu,
   type IconMenuItemOptions,
   type MenuItemOptions,
@@ -76,10 +78,38 @@ export async function showContextMenu(onItem: boolean) {
         sep,
         item("view.hidden"),
       ];
-  const menu = await Menu.new({ items });
+  // Release the previous popup now rather than right after popup(): its click
+  // is dispatched asynchronously and needs the items alive until then.
+  const previous = popupResources.splice(0);
+  await Promise.all(previous.map((r) => r.close()));
+  const menu = await Menu.new({ items: await materialize(items) });
+  popupResources.push(menu);
   await menu.popup();
-  // popup() resolves once the menu is dismissed; any chosen action has been dispatched.
-  await menu.close();
+}
+
+type Resource = { close(): Promise<void> };
+const popupResources: Resource[] = [];
+
+/**
+ * Turns item options into real menu-item resources. Options passed inline to
+ * Menu.new get wrappers Tauri drops immediately, which unregisters their
+ * click handlers — so inline context-menu items silently never fire.
+ */
+async function materialize(items: Item[]): Promise<(MenuItem | Submenu | IconMenuItem | PredefinedMenuItem)[]> {
+  return Promise.all(
+    items.map(async (o) => {
+      const r =
+        "item" in o
+          ? await PredefinedMenuItem.new(o)
+          : "items" in o
+            ? await Submenu.new({ ...o, items: await materialize(o.items as Item[]) })
+            : "icon" in o && o.icon
+              ? await IconMenuItem.new(o as IconMenuItemOptions)
+              : await MenuItem.new(o as MenuItemOptions);
+      popupResources.push(r);
+      return r;
+    }),
+  );
 }
 
 /** "Open With" submenu for the first selected item, default app first. */
