@@ -136,8 +136,8 @@ export const api = {
   },
   watch: (id: string, path: string) => invoke<void>("watch", { id, path }),
   /** Resolves to whether the panel is visible afterwards. */
-  quickLook: (paths: string[], index: number, action: "toggle" | "update" | "close") =>
-    invoke<boolean>("quick_look", { paths, index, action }),
+  quickLook: (paths: string[], frames: ({ x: number; y: number; width: number; height: number } | null)[], index: number, action: "toggle" | "update" | "close") =>
+    invoke<boolean>("quick_look", { paths, frames, index, action }),
   /** Shows the system Share menu below `anchor` (window coordinates, CSS px). */
   share: (paths: string[], anchor: { x: number; y: number; width: number; height: number }) =>
     invoke<void>("share", { paths, anchor }),

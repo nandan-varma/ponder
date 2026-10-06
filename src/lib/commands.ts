@@ -398,10 +398,18 @@ export function runFromMenu(id: string) {
 
 let lookVisible = false;
 
+/** The item's icon in the window, which Quick Look zooms from and back to; null when not visible. */
+function iconRect(path: string) {
+  const el = document.querySelector(`[data-path="${CSS.escape(path)}"]`);
+  const r = (el?.querySelector("img") ?? el)?.getBoundingClientRect();
+  if (!r || r.bottom < 0 || r.top > innerHeight) return null;
+  return { x: r.x, y: r.y, width: r.width, height: r.height };
+}
+
 /** Mirrors the current selection into the Quick Look panel. */
 export async function quickLook(action: "toggle" | "update" | "close") {
   if (action === "update" && !lookVisible) return;
   const entries = selectedEntries();
   const paths = entries.length ? entries.map((e) => e.path) : [];
-  lookVisible = (await attempt(() => api.quickLook(paths, 0, action))) ?? false;
+  lookVisible = (await attempt(() => api.quickLook(paths, paths.map(iconRect), 0, action))) ?? false;
 }

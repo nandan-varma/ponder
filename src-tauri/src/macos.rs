@@ -9,10 +9,10 @@ use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSAutoresizingMaskOptions, NSBitmapImageFileType,
-    NSBitmapImageRep, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSPasteboardTypeFileURL,
-    NSPasteboardWriting, NSSharingServicePicker, NSTitlebarSeparatorStyle, NSVisualEffectBlendingMode,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowOrderingMode,
-    NSWorkspace,
+    NSBitmapImageRep, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSImage, NSPasteboard,
+    NSPasteboardTypeFileURL, NSPasteboardWriting, NSSharingServicePicker, NSTitlebarSeparatorStyle,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow,
+    NSWindowDelegate, NSWindowOrderingMode, NSWorkspace,
 };
 use objc2_foundation::{
     NSArray, NSDictionary, NSFileManager, NSInteger, NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL,
@@ -81,6 +81,8 @@ pub fn init(app: &AppHandle) {
 
 struct SourceIvars {
     urls: RefCell<Vec<Retained<NSURL>>>,
+    /// Each item's icon on screen, for the zoom in and out; `None` when scrolled away.
+    frames: RefCell<Vec<Option<NSRect>>>,
 }
 
 define_class!(
@@ -100,6 +102,25 @@ define_class!(
         #[unsafe(method(previewPanel:handleEvent:))]
         fn handle_event(&self, _panel: Option<&QLPreviewPanel>, event: Option<&NSEvent>) -> bool {
             event.is_some_and(forward_key)
+        }
+
+        /// Where the panel zooms from and back to, like Finder; a zero rect fades instead.
+        #[unsafe(method(previewPanel:sourceFrameOnScreenForPreviewItem:))]
+        fn source_frame(&self, _panel: Option<&QLPreviewPanel>, item: &ProtocolObject<dyn QLPreviewItem>) -> NSRect {
+            self.index_of(item)
+                .and_then(|i| self.ivars().frames.borrow().get(i).copied().flatten())
+                .unwrap_or(NSRect::ZERO)
+        }
+
+        /// The image drawn during the zoom: the file's Finder icon.
+        #[unsafe(method_id(previewPanel:transitionImageForPreviewItem:contentRect:))]
+        fn transition_image(
+            &self,
+            _panel: Option<&QLPreviewPanel>,
+            item: &ProtocolObject<dyn QLPreviewItem>,
+            _content: *mut NSRect,
+        ) -> Option<Retained<NSImage>> {
+            self.icon_of(item)
         }
     }
 
@@ -123,8 +144,19 @@ define_class!(
 
 impl PreviewSource {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(SourceIvars { urls: RefCell::default() });
+        let this = Self::alloc(mtm).set_ivars(SourceIvars { urls: RefCell::default(), frames: RefCell::default() });
         unsafe { msg_send![super(this), init] }
+    }
+
+    fn icon_of(&self, item: &ProtocolObject<dyn QLPreviewItem>) -> Option<Retained<NSImage>> {
+        let path = self.ivars().urls.borrow().get(self.index_of(item)?)?.path()?;
+        Some(NSWorkspace::sharedWorkspace().iconForFile(&path))
+    }
+
+    /// The panel hands back the items we gave it, so identity finds the index.
+    fn index_of(&self, item: &ProtocolObject<dyn QLPreviewItem>) -> Option<usize> {
+        let item = (item as *const ProtocolObject<dyn QLPreviewItem>).cast::<NSURL>();
+        self.ivars().urls.borrow().iter().position(|u| std::ptr::eq(&**u, item))
     }
 }
 
@@ -145,21 +177,45 @@ pub enum QuickLook {
     Close,
 }
 
+/// Converts a webview rect (CSS pixels, origin top-left) to screen coordinates.
+fn to_screen(window: &NSWindow, a: &Anchor) -> Option<NSRect> {
+    let view = window.contentView()?;
+    let y = if view.isFlipped() { a.y } else { view.bounds().size.height - a.y - a.height };
+    let rect = NSRect::new(NSPoint::new(a.x, y), NSSize::new(a.width, a.height));
+    Some(window.convertRectToScreen(view.convertRect_toView(rect, None)))
+}
+
 /// Must run on the main thread. The panel becomes key when shown; keys it doesn't
 /// use come back through `previewPanel:handleEvent:` and are replayed in the webview.
-pub fn quick_look(mtm: MainThreadMarker, paths: &[String], index: usize, action: QuickLook) {
+/// `frames` are the items' icons in webview coordinates, which the panel zooms from.
+pub fn quick_look(
+    mtm: MainThreadMarker,
+    window: &NSWindow,
+    paths: &[String],
+    frames: &[Option<Anchor>],
+    index: usize,
+    action: QuickLook,
+) {
     let panel = unsafe { QLPreviewPanel::sharedPreviewPanel(mtm) };
     let Some(panel) = panel else { return };
     let visible = panel.isVisible();
+    let screen: Vec<_> = frames.iter().map(|f| f.as_ref().and_then(|a| to_screen(window, a))).collect();
+    SOURCE.with_borrow(|slot| {
+        if let Some(source) = slot {
+            *source.ivars().frames.borrow_mut() = screen.clone();
+        }
+    });
     match action {
-        QuickLook::Close | QuickLook::Toggle if visible => return panel.orderOut(None),
+        // `close` (not `orderOut`) runs the zoom back to the item.
+        QuickLook::Close | QuickLook::Toggle if visible => return panel.close(),
         QuickLook::Close | QuickLook::Update if !visible => return,
-        _ if paths.is_empty() => return panel.orderOut(None),
+        _ if paths.is_empty() => return panel.close(),
         _ => {}
     }
     SOURCE.with_borrow_mut(|slot| {
         let source = slot.get_or_insert_with(|| PreviewSource::new(mtm));
         *source.ivars().urls.borrow_mut() = paths.iter().map(|p| file_url(p)).collect();
+        *source.ivars().frames.borrow_mut() = screen;
         unsafe {
             panel.setDataSource(Some(ProtocolObject::from_ref(&**source)));
             panel.setDelegate(Some(AsRef::<AnyObject>::as_ref(&**source)));

@@ -270,7 +270,13 @@ fn watch(app: AppHandle, watchers: State<watch::Watchers>, id: String, path: Str
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
-fn quick_look(app: AppHandle, paths: Vec<String>, index: usize, action: String) -> Result<bool> {
+fn quick_look(
+    app: AppHandle,
+    paths: Vec<String>,
+    frames: Vec<Option<macos::Anchor>>,
+    index: usize,
+    action: String,
+) -> Result<bool> {
     use macos::QuickLook;
     let action = match action.as_str() {
         "toggle" => QuickLook::Toggle,
@@ -278,8 +284,12 @@ fn quick_look(app: AppHandle, paths: Vec<String>, index: usize, action: String) 
         "close" => QuickLook::Close,
         other => return Err(Error::Msg(format!("unknown quick look action {other}"))),
     };
+    let window = app.get_webview_window("main").ok_or_else(|| Error::Msg("no main window".into()))?;
+    let ptr = window.ns_window().map_err(|e| Error::Msg(e.to_string()))? as usize;
     on_main(&app, move |mtm| {
-        macos::quick_look(mtm, &paths, index, action);
+        // SAFETY: the live NSWindow of the main webview, used on the main thread.
+        let ns_window = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+        macos::quick_look(mtm, ns_window, &paths, &frames, index, action);
         macos::quick_look_visible(mtm)
     })
 }
