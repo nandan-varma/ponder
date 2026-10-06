@@ -1,8 +1,6 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import clsx from "clsx";
 import { Eye, FolderOpen, PanelLeft, RotateCcw, Settings2, TerminalSquare, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api } from "../lib/api";
 import { COLUMNS, COLUMN_IDS, DEFAULT_COLUMNS, toggleColumn } from "../lib/columns";
 import type { SortKey } from "../lib/format";
 import { basename } from "../lib/path";
@@ -10,16 +8,6 @@ import { useStore, type SectionId } from "../lib/store";
 import { SECTIONS } from "./Sidebar";
 
 const EDITORS = ["Visual Studio Code", "Cursor", "Zed"];
-
-/** Applies appearance settings to the window and CSS. */
-export function useAppearance() {
-  const appearance = useStore((s) => s.appearance);
-  const blur = useStore((s) => s.blur);
-  const tint = useStore((s) => s.tint);
-  useEffect(() => void getCurrentWindow().setTheme(appearance === "system" ? null : appearance), [appearance]);
-  useEffect(() => void api.setGlassBlur(blur).catch(() => {}), [blur]);
-  useEffect(() => document.documentElement.style.setProperty("--tint", String(tint)), [tint]);
-}
 
 /**
  * In-app sheet rather than a second window: it shares the store directly and
