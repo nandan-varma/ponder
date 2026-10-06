@@ -99,9 +99,16 @@ interface Actions {
  * resize drags call `set` at input rate, and each write would serialize the
  * whole persisted state (visits included) synchronously.
  */
+const shallowEqual = (a: unknown, b: unknown) =>
+  a === b ||
+  (!!a && !!b && typeof a === "object" && typeof b === "object" &&
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([k, v]) => (b as Record<string, unknown>)[k] === v));
+
 export function coalescedStorage<S>(backing: () => Storage, delay = 250): PersistStorage<S> & { flush(): void } {
   const json = createJSONStorage<S>(backing)!;
   let pending: (() => unknown) | null = null;
+  let last: unknown;
   const flush = () => {
     const write = pending;
     pending = null;
@@ -110,6 +117,9 @@ export function coalescedStorage<S>(backing: () => Storage, delay = 250): Persis
   return {
     getItem: json.getItem,
     setItem: (name, value) => {
+      // Most updates (selection, filter, drags) touch no persisted field; skip re-serializing then.
+      if (shallowEqual(last, value.state)) return;
+      last = value.state;
       if (!pending) setTimeout(flush, delay);
       pending = () => json.setItem(name, value);
     },
@@ -192,6 +202,13 @@ export function sanitize(raw: unknown, d: State): Partial<State> {
     collapsedSections: strings(out.collapsedSections ?? d.collapsedSections).filter((x): x is SectionId => SECTIONS.includes(x as SectionId)),
   };
 }
+/** History isn't persisted; memoized so unchanged tabs keep their identity and skip a storage write. */
+let tabsIn: Tab[] = [];
+let tabsOut: Tab[] = [];
+const persistedTabs = (tabs: Tab[]) => {
+  if (tabs !== tabsIn) [tabsIn, tabsOut] = [tabs, tabs.map((t) => ({ ...t, back: [], forward: [] }))];
+  return tabsOut;
+};
 const uid = () => crypto.randomUUID();
 const newTab = (path: string): Tab => ({ id: uid(), path, back: [], forward: [] });
 
@@ -369,7 +386,7 @@ export const useStore = create<State & Actions>()(
       },
       merge: (persisted, current) => ({ ...current, ...sanitize(persisted, current) }),
       partialize: ({ tabs, activeId, showHidden, sort, previewOpen, sidebarWidth, pinned, visits, ...s }) => ({
-        tabs: tabs.map((t) => ({ ...t, back: [], forward: [] })),
+        tabs: persistedTabs(tabs),
         activeId,
         showHidden,
         sort,

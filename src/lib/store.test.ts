@@ -128,3 +128,14 @@ test("sanitize keeps only persisted fields of the right shape", () => {
   expect(s.activeId).toBe("a");
   expect(s.pinned).toEqual(["/p"]);
 });
+
+test("skips writes when no persisted field changed", () => {
+  vi.useFakeTimers();
+  const setItem = vi.fn();
+  const s = coalescedStorage<{ a: number }>(() => ({ setItem, getItem: () => null, removeItem() {} }) as unknown as Storage);
+  s.setItem("k", { state: { a: 1 }, version: 0 });
+  vi.advanceTimersByTime(250);
+  s.setItem("k", { state: { a: 1 }, version: 0 });
+  vi.advanceTimersByTime(250);
+  expect(setItem).toHaveBeenCalledOnce();
+});

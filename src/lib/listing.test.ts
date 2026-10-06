@@ -4,7 +4,7 @@ const listDir = vi.fn();
 vi.mock("./api", () => ({ api: { listDir: (p: string) => listDir(p), gitInfo: async () => null } }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
-const { reload, useListing } = await import("./listing");
+const { reload, reuseEntries, useListing } = await import("./listing");
 
 describe("reload", () => {
   beforeEach(() => {
@@ -25,5 +25,20 @@ describe("reload", () => {
     resolvers[1]!();
     await Promise.all(burst);
     expect(listDir).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("reuseEntries", () => {
+  const e = (name: string, size = 1) => ({ name, path: `/d/${name}`, kind: "file", targetKind: "file", size, modified: 0, created: 0, hidden: false }) as never;
+  it("keeps the previous array when nothing changed", () => {
+    const prev = [e("a"), e("b")];
+    expect(reuseEntries(prev, [e("a"), e("b")])).toBe(prev);
+  });
+  it("reuses unchanged entries and replaces changed ones", () => {
+    const prev = [e("a"), e("b")];
+    const next = reuseEntries(prev, [e("a"), e("b", 2)]);
+    expect(next).not.toBe(prev);
+    expect(next[0]).toBe(prev[0]);
+    expect(next[1]).not.toBe(prev[1]);
   });
 });

@@ -60,11 +60,29 @@ export function reload(path = useListing.getState().path): Promise<void> {
   return (slot.again ??= slot.run.then(() => start(path)));
 }
 
+const sameEntry = (a: Entry, b: Entry) => (Object.keys(a) as (keyof Entry)[]).every((k) => a[k] === b[k]);
+
+/** Reuses unchanged entries from the previous listing so memoized rows skip re-rendering. */
+export function reuseEntries(prev: Entry[], next: Entry[]): Entry[] {
+  const old = new Map(prev.map((e) => [e.path, e]));
+  const merged = next.map((e) => {
+    const o = old.get(e.path);
+    return o && sameEntry(o, e) ? o : e;
+  });
+  return merged.length === prev.length && merged.every((e, i) => e === prev[i]) ? prev : merged;
+}
+
 async function load(path: string) {
+  // Git status can take a while in big repositories; the listing doesn't wait for it.
+  const git = api.gitInfo(path).catch(() => null);
   try {
-    const [all, git] = await Promise.all([api.listDir(path), api.gitInfo(path).catch(() => null)]);
-    if (useListing.getState().path !== path) return;
-    useListing.setState({ all, entries: visible(all), git, error: null, loading: false });
+    const listed = await api.listDir(path);
+    const prev = useListing.getState();
+    if (prev.path !== path) return;
+    const all = reuseEntries(prev.all, listed);
+    if (all !== prev.all || prev.error || prev.loading) {
+      useListing.setState({ all, entries: all === prev.all ? prev.entries : visible(all), error: null, loading: false });
+    }
     // Drop selected paths that no longer exist (deleted or renamed elsewhere).
     const names = new Set(all.map((e) => e.path));
     const { selection, select } = useStore.getState();
@@ -74,6 +92,9 @@ async function load(path: string) {
       useListing.setState({ all: [], entries: [], git: null, error: String(e), loading: false });
     }
   }
+  const info = await git;
+  const cur = useListing.getState();
+  if (cur.path === path && JSON.stringify(info) !== JSON.stringify(cur.git)) useListing.setState({ git: info });
 }
 
 /** Keeps `useListing` in sync with the active tab's folder and the filesystem. */
@@ -87,7 +108,8 @@ export function useDirectorySync() {
 
   useEffect(() => {
     if (!path) return;
-    useListing.setState({ path, loading: true, error: null });
+    // Per-child git badges belong to the old folder; the branch chip can stay until the new status lands.
+    useListing.setState(({ git }) => ({ path, loading: true, error: null, git: git && { ...git, status: {} } }));
     void reload(path);
     const id = "main";
     void api.watch(id, path).catch(() => {});
