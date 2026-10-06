@@ -46,8 +46,9 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
     if (i >= 0) virtual.scrollToIndex(i, { align: "auto" });
   }, [cursor, entries, virtual]);
 
-  const selected = new Set(selection);
-  const cutSet = new Set(cut);
+  // Memoized: the virtualizer re-renders this on every scroll frame.
+  const selected = useMemo(() => new Set(selection), [selection]);
+  const cutSet = useMemo(() => new Set(cut), [cut]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

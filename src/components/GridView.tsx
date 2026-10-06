@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { isDir, type Entry, type GitStatus } from "../lib/api";
 import { layout } from "../lib/keyboard";
 import { useListing } from "../lib/listing";
@@ -47,8 +47,9 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
     if (i >= 0) virtual.scrollToIndex(Math.floor(i / columns), { align: "auto" });
   }, [cursor, entries, columns, virtual]);
 
-  const selected = new Set(selection);
-  const cutSet = new Set(cut);
+  // Memoized: the virtualizer re-renders this on every scroll frame.
+  const selected = useMemo(() => new Set(selection), [selection]);
+  const cutSet = useMemo(() => new Set(cut), [cut]);
 
   return (
     <div
