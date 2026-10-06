@@ -64,6 +64,7 @@ export const api = {
   pasteboardWrite: (paths: string[]) => invoke<boolean>("pasteboard_write", { paths }),
   pasteboardRead: () => invoke<string[]>("pasteboard_read"),
   dragIcon: (path: string) => invoke<string>("drag_icon", { path }),
+  setGlassBlur: (radius: number) => invoke<void>("set_glass_blur", { radius }),
 };
 
 export const iconUrl = (path: string, size = 32) =>

@@ -8,6 +8,7 @@ import { GridView } from "./components/GridView";
 import { ListView } from "./components/ListView";
 import { Palette } from "./components/Palette";
 import { Preview } from "./components/Preview";
+import { Settings, useAppearance } from "./components/Settings";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { Terminal } from "./components/Terminal";
@@ -37,6 +38,7 @@ export default function App() {
 
   useDirectorySync();
   useKeyboard();
+  useAppearance();
 
   if (!ready) return null;
 
@@ -59,6 +61,7 @@ export default function App() {
         </main>
       </div>
       <Palette />
+      <Settings />
       <Toasts />
     </div>
   );

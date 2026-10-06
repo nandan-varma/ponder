@@ -20,9 +20,9 @@
   --color-accent-soft: color-mix(in srgb, var(--color-accent) 22%, transparent);
 
   /* Surfaces, from most to least see-through. */
-  --color-chrome: hsl(var(--hue) var(--sat) var(--base-l) / 0.55);
-  --color-card: hsl(var(--hue) var(--sat) var(--card-l) / 0.86);
-  --color-popover: hsl(var(--hue) var(--sat) var(--card-l) / 0.92);
+  --color-chrome: hsl(var(--hue) var(--sat) var(--base-l) / calc(0.55 * var(--tint)));
+  --color-card: hsl(var(--hue) var(--sat) var(--card-l) / min(1, calc(0.86 * var(--tint))));
+  --color-popover: hsl(var(--hue) var(--sat) var(--card-l) / min(1, calc(0.92 * var(--tint))));
 
   --color-git-m: #e5b567;
   --color-git-a: #7fd88f;
@@ -36,6 +36,8 @@
 :root {
   color-scheme: dark;
   --hue: 240;
+  /* Tint opacity multiplier, set from Settings. */
+  --tint: 1;
   --sat: 4%;
   --base-l: 8%;
   --card-l: 11%;

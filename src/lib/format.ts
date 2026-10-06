@@ -73,8 +73,8 @@ export interface Sort {
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-/** Folders first, then by key; names compare naturally (`file2` < `file10`). */
-export function sortEntries(entries: Entry[], { key, asc }: Sort) {
+/** Folders first (unless `foldersFirst` is off), then by key; names compare naturally (`file2` < `file10`). */
+export function sortEntries(entries: Entry[], { key, asc }: Sort, foldersFirst = true) {
   const dir = asc ? 1 : -1;
   const byName = (a: Entry, b: Entry) => collator.compare(a.name, b.name);
   const cmp: Record<SortKey, (a: Entry, b: Entry) => number> = {
@@ -84,7 +84,7 @@ export function sortEntries(entries: Entry[], { key, asc }: Sort) {
     kind: (a, b) => collator.compare(kindLabel(a), kindLabel(b)),
   };
   return [...entries].sort((a, b) => {
-    const folders = Number(isDir(b)) - Number(isDir(a));
+    const folders = foldersFirst ? Number(isDir(b)) - Number(isDir(a)) : 0;
     return folders || dir * cmp[key](a, b) || byName(a, b);
   });
 }

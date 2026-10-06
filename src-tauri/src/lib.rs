@@ -142,6 +142,17 @@ fn pasteboard_read() -> Vec<String> {
     macos::read_files()
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn set_glass_blur(window: tauri::WebviewWindow, radius: u32) -> Result<()> {
+    let ptr = window.ns_window().map_err(|e| Error::Msg(e.to_string()))? as usize;
+    on_main(window.app_handle(), move |_| {
+        // SAFETY: the NSWindow outlives this call; we're on the main thread.
+        let ns_window = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+        macos::set_blur(ns_window, radius.min(100) as std::ffi::c_int);
+    })
+}
+
 /// Writes the item's icon to the cache dir so the drag plugin can show it.
 #[cfg(target_os = "macos")]
 #[tauri::command]
@@ -248,6 +259,8 @@ pub fn run() {
             pasteboard_read,
             #[cfg(target_os = "macos")]
             drag_icon,
+            #[cfg(target_os = "macos")]
+            set_glass_blur,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

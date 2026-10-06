@@ -170,11 +170,16 @@ pub fn enable_glass(window: &NSWindow) {
         content.addSubview_positioned_relativeTo(&backing, NSWindowOrderingMode::Below, None);
     }
 
+    set_blur(window, BLUR_RADIUS);
+}
+
+/// Changes the WindowServer blur radius behind `window` (0 disables it).
+pub fn set_blur(window: &NSWindow, radius: c_int) {
     let set_blur = dlsym_fn::<SetBlurFn>(b"CGSSetWindowBackgroundBlurRadius\0");
     let connection = dlsym_fn::<ConnectionFn>(b"CGSDefaultConnectionForThread\0")
         .or_else(|| dlsym_fn(b"CGSMainConnectionID\0"))
         .map(|f| unsafe { f() });
     if let (Some(set_blur), Some(conn)) = (set_blur, connection.filter(|c| *c != 0)) {
-        unsafe { set_blur(conn, window.windowNumber() as c_int, BLUR_RADIUS) };
+        unsafe { set_blur(conn, window.windowNumber() as c_int, radius) };
     }
 }
