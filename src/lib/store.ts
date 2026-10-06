@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Sort } from "./format";
-import { recordVisit, type Visit } from "./recents";
+import { mergeLegacyFrecency, recordVisit, type Visits } from "./visits";
 
 export interface Tab {
   id: string;
@@ -34,8 +34,8 @@ interface State {
   /** Search query: narrows the current folder's listing in place; cleared on navigation. */
   filter: string;
   pinned: string[];
-  /** Folder visit stats, ranked by frecency for the Recent section. */
-  visits: Record<string, Visit>;
+  /** Visited folders and opened files: Recent and search ranking (see `visits.ts`). */
+  visits: Visits;
   settingsOpen: boolean;
 
   // Settings
@@ -70,6 +70,8 @@ interface Actions {
   set(patch: Partial<State>): void;
   toggle(key: "showHidden" | "previewOpen" | "terminalOpen"): void;
   togglePin(path: string): void;
+  /** Records a visit; navigation records folders itself. */
+  visit(path: string, file?: boolean): void;
 }
 
 const uid = () => crypto.randomUUID();
@@ -83,7 +85,6 @@ export const useStore = create<State & Actions>()(
         set((s) => ({ tabs: s.tabs.map((t) => (t.id === s.activeId ? { ...t, ...patch } : t)) }));
       const resetSelection = (select?: string) =>
         set({ selection: select ? [select] : [], anchor: select ?? null, renaming: null, filter: "" });
-      const visit = (path: string) => set((s) => ({ visits: recordVisit(s.visits, path, Date.now()) }));
 
       return {
         home: "",
@@ -128,7 +129,7 @@ export const useStore = create<State & Actions>()(
           if (!tab || tab.path === path) return;
           patchActive({ path, back: [...tab.back, tab.path], forward: [] });
           resetSelection(select);
-          visit(path);
+          get().visit(path);
         },
         back() {
           const tab = active();
@@ -175,6 +176,9 @@ export const useStore = create<State & Actions>()(
         toggle(key) {
           set((s) => ({ [key]: !s[key] }));
         },
+        visit(path, file) {
+          set((s) => ({ visits: recordVisit(s.visits, path, Date.now(), file) }));
+        },
         togglePin(path) {
           set((s) => ({ pinned: s.pinned.includes(path) ? s.pinned.filter((p) => p !== path) : [...s.pinned, path] }));
         },
@@ -182,12 +186,17 @@ export const useStore = create<State & Actions>()(
     },
     {
       name: "ponder",
-      version: 2,
-      migrate: (old) => {
-        const { recent = [], ...rest } = old as { recent?: string[] };
-        const now = Date.now();
-        // Seed frecency from the old newest-first list.
-        return { ...rest, visits: Object.fromEntries(recent.map((p, i) => [p, { count: 1, last: now - i }])) } as never;
+      version: 3,
+      migrate: (old, version) => {
+        let s = old as { recent?: string[]; visits?: Visits };
+        if (version < 2) {
+          const { recent = [], ...rest } = s;
+          const now = Date.now();
+          // Seed frecency from the old newest-first list.
+          s = { ...rest, visits: Object.fromEntries(recent.map((p, i) => [p, { count: 1, last: now - i }])) };
+        }
+        if (version < 3) s = { ...s, visits: mergeLegacyFrecency(s.visits ?? {}) };
+        return s as never;
       },
       partialize: ({ tabs, activeId, showHidden, sort, previewOpen, sidebarWidth, pinned, visits, ...s }) => ({
         tabs: tabs.map((t) => ({ ...t, back: [], forward: [] })),

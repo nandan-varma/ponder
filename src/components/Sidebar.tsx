@@ -9,7 +9,7 @@ import { popupMenu, type Item as MenuEntry } from "../lib/menu";
 import { api, type Place } from "../lib/api";
 import { PIN_ZONE } from "../lib/dnd";
 import { basename } from "../lib/path";
-import { rankRecents } from "../lib/recents";
+import { rankRecents } from "../lib/visits";
 import { useActiveTab, useStore, type SectionId } from "../lib/store";
 import { attempt } from "../lib/toast";
 
