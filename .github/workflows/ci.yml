@@ -9,6 +9,8 @@ on:
       - 'package-lock.json'
       - 'vite.config.ts'
       - 'tsconfig*.json'
+      - 'index.html'
+      - 'assets/**'
       - '.github/workflows/ci.yml'
   pull_request:
     paths:
@@ -17,6 +19,8 @@ on:
       - 'package-lock.json'
       - 'vite.config.ts'
       - 'tsconfig*.json'
+      - 'index.html'
+      - 'assets/**'
       - '.github/workflows/ci.yml'
   workflow_dispatch:
 

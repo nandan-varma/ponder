@@ -66,7 +66,7 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: Ponder ${{ github.ref_name }}
           releaseBody: |
-            Ponder 0.0.1 for macOS 13 or later.
+            Ponder ${{ github.ref_name }} for macOS 13.3 or later.
 
             A keyboard-first file manager with native Quick Look, smart search,
             Git status, file previews, a terminal, and flexible file operations.

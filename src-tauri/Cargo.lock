@@ -3188,7 +3188,6 @@ dependencies = [
  "objc2-quick-look-ui",
  "percent-encoding",
  "serde",
- "serde_json",
  "tar",
  "tauri",
  "tauri-build",

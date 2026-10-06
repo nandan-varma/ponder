@@ -1,6 +1,11 @@
 name: Native checks
 
 on:
+  push:
+    branches: [master]
+    paths:
+      - 'src-tauri/**'
+      - '.github/workflows/native.yml'
   pull_request:
     paths:
       - 'src-tauri/**'

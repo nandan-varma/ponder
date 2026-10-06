@@ -2,6 +2,8 @@
   "name": "ponder",
   "private": true,
   "version": "0.0.1",
+  "license": "AGPL-3.0-only",
+  "repository": "github:nandan-varma/ponder",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +11,7 @@
     "tauri": "tauri",
     "test": "vitest run",
     "release:check": "node scripts/check-release.mjs",
-    "check": "tsc --noEmit && vitest run && cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"
+    "check": "tsc --noEmit && vitest run && vite build && cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"
   },
   "dependencies": {
     "@crabnebula/tauri-plugin-drag": "^2.1.0",
@@ -33,7 +35,6 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
     "@tauri-apps/cli": "^2",
-    "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.4",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",

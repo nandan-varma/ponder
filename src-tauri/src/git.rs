@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use git2::build::CheckoutBuilder;
-use git2::{DiffFormat, DiffOptions, IndexAddOption, Repository, Status, StatusOptions};
+use git2::{IndexAddOption, Repository, Status, StatusOptions};
 use serde::Serialize;
 
 use crate::error::{Error, Result};
@@ -171,32 +171,6 @@ pub fn discard(paths: &[PathBuf]) -> Result<()> {
     Ok(())
 }
 
-const MAX_DIFF: usize = 512 * 1024;
-
-/// Unified diff of `path` (file or folder) against HEAD, staged and unstaged
-/// changes together; untracked files show as added. Empty when unchanged.
-pub fn diff(path: &Path) -> Result<String> {
-    let (repo, rels) = repo_for(&[path.to_path_buf()])?;
-    let head = repo.head().ok().and_then(|h| h.peel_to_tree().ok());
-    let mut opts = DiffOptions::new();
-    opts.include_untracked(true).recurse_untracked_dirs(true).show_untracked_content(true);
-    if let Some(rel) = rels.first().filter(|r| !r.as_os_str().is_empty()) {
-        // Literal file paths (names may contain glob characters); folders match by prefix.
-        opts.pathspec(rel).disable_pathspec_match(!path.is_dir());
-    }
-    let d = repo.diff_tree_to_workdir_with_index(head.as_ref(), Some(&mut opts))?;
-    let mut out = String::new();
-    d.print(DiffFormat::Patch, |_, _, line| {
-        if matches!(line.origin(), '+' | '-' | ' ') {
-            out.push(line.origin());
-        }
-        out.push_str(&String::from_utf8_lossy(line.content()));
-        out.len() < MAX_DIFF
-    })
-    .or_else(|e| if out.len() >= MAX_DIFF { Ok(()) } else { Err(e) })?;
-    Ok(out)
-}
-
 /// Browser URL for `path` on the repository's remote (origin, else the first).
 pub fn remote_url(path: &Path) -> Result<Option<String>> {
     let (repo, rels) = repo_for(&[path.to_path_buf()])?;
@@ -308,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn stage_unstage_discard_and_diff() {
+    fn stage_unstage_discard() {
         let d = tempfile::tempdir().unwrap();
         let repo = Repository::init(d.path()).unwrap();
         let a = d.path().join("a");
@@ -318,10 +292,6 @@ mod tests {
         let new = d.path().join("new");
         fs::write(&new, "n\n").unwrap();
 
-        let patch = diff(&a).unwrap();
-        assert!(patch.contains("-one\n+two\n"), "{patch}");
-        assert!(diff(d.path()).unwrap().contains("+n\n"));
-
         stage(std::slice::from_ref(&a)).unwrap();
         assert!(repo.status_file(Path::new("a")).unwrap().contains(Status::INDEX_MODIFIED));
         unstage(std::slice::from_ref(&a)).unwrap();
@@ -330,7 +300,6 @@ mod tests {
         stage(std::slice::from_ref(&a)).unwrap();
         discard(std::slice::from_ref(&a)).unwrap();
         assert_eq!(fs::read_to_string(&a).unwrap(), "one\n");
-        assert!(diff(&a).unwrap().is_empty());
         assert!(new.exists());
     }
 }

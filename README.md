@@ -15,7 +15,7 @@
 
 ## Development
 
-Requires Node 24, Rust stable and Xcode command-line tools.
+Runs on macOS 13.3 or later. Building requires Node 24, Rust (pinned in `rust-toolchain.toml`) and Xcode command-line tools.
 
 ```sh
 npm ci

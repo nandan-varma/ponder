@@ -124,8 +124,6 @@ export const api = {
   gitUnstage: (paths: string[]) => invoke<void>("git_unstage", { paths }),
   /** Restores to HEAD; untracked files go to the Trash. */
   gitDiscard: (paths: string[]) => invoke<void>("git_discard", { paths }),
-  /** Unified diff against HEAD (staged + unstaged); empty when unchanged. */
-  gitDiff: (path: string) => invoke<string>("git_diff", { path }),
   /** The item's page on the repo's web remote, if it has one. */
   gitRemoteUrl: (path: string) => invoke<string | null>("git_remote_url", { path }),
   /** Native warning alert with a destructive `action` button. */

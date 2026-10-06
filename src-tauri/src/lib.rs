@@ -232,11 +232,6 @@ async fn git_discard(paths: Vec<String>) -> Result<()> {
 }
 
 #[tauri::command]
-async fn git_diff(path: String) -> Result<String> {
-    blocking(move || git::diff(Path::new(&path))).await
-}
-
-#[tauri::command]
 async fn git_remote_url(path: String) -> Result<Option<String>> {
     blocking(move || git::remote_url(Path::new(&path))).await
 }
@@ -463,7 +458,6 @@ pub fn run() {
             git_stage,
             git_unstage,
             git_discard,
-            git_diff,
             git_remote_url,
             search,
             watch,
