@@ -14,6 +14,7 @@ import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
 import { listenForExternalDrops, useDropTarget } from "./lib/dnd";
 import { DragGhost } from "./components/DragGhost";
+import { FileDialogs } from "./components/FileDialogs";
 import { useKeyboard } from "./lib/keyboard";
 import { useDirectorySync, useListing } from "./lib/listing";
 import { installMenuBar } from "./lib/menu";
@@ -72,6 +73,7 @@ export default function App() {
         </main>
       </div>
       <Settings />
+      <FileDialogs />
       <DragGhost />
       <Toasts />
     </div>

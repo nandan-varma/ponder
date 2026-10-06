@@ -70,6 +70,17 @@ export interface App {
   path: string;
 }
 
+/** How to settle a name already taken in the destination. */
+export type Resolve = "replace" | "keep" | "skip";
+
+export interface Transferred {
+  /** Sources transferred, aligned with `created`. */
+  sources: string[];
+  created: string[];
+  /** Replaced items and where they went in the Trash. */
+  replaced: [string, string][];
+}
+
 export const isDir = (e: Pick<Entry, "targetKind">) => e.targetKind === "dir";
 
 export const api = {
@@ -84,8 +95,11 @@ export const api = {
   trash: (paths: string[]) => invoke<string[]>("trash", { paths }),
   /** Moves each `[from, to]` to exactly `to`; fails rather than overwrite. */
   relocate: (pairs: [string, string][]) => invoke<void>("relocate", { pairs }),
-  copy: (paths: string[], dest: string) => invoke<string[]>("copy", { paths, dest }),
-  move: (paths: string[], dest: string) => invoke<string[]>("move_items", { paths, dest }),
+  /** Sources whose name is already taken in `dest`. */
+  conflicts: (paths: string[], dest: string) => invoke<string[]>("conflicts", { paths, dest }),
+  /** Copies (or moves) into `dest`; collisions not in `resolutions` keep both. */
+  transfer: (paths: string[], dest: string, mv: boolean, resolutions: Record<string, Resolve> = {}) =>
+    invoke<Transferred>("transfer", { paths, dest, mv, resolutions }),
   readText: (path: string, max = 256 * 1024) => invoke<TextPreview | null>("read_text", { path, max }),
   readBytes: (path: string, max: number) => invoke<number[]>("read_bytes", { path, max }),
   listArchive: (path: string) => invoke<ArchiveListing>("list_archive", { path }),

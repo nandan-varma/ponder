@@ -101,13 +101,24 @@ async fn relocate(pairs: Vec<(String, String)>) -> Result<()> {
 }
 
 #[tauri::command]
-async fn copy(paths: Vec<String>, dest: String) -> Result<Vec<String>> {
-    blocking(move || fs::copy_items(&self::paths(paths), Path::new(&dest)).map(strings)).await
+async fn conflicts(paths: Vec<String>, dest: String) -> Result<Vec<String>> {
+    blocking(move || Ok(strings(fs::conflicts(&self::paths(paths), Path::new(&dest))))).await
 }
 
+/// Copies (or with `mv`, moves) into `dest`. `resolutions` settles taken names
+/// per source path; unlisted collisions keep both.
 #[tauri::command]
-async fn move_items(paths: Vec<String>, dest: String) -> Result<Vec<String>> {
-    blocking(move || fs::move_items(&self::paths(paths), Path::new(&dest)).map(strings)).await
+async fn transfer(
+    paths: Vec<String>,
+    dest: String,
+    mv: bool,
+    resolutions: HashMap<String, fs::Resolve>,
+) -> Result<fs::Transferred> {
+    blocking(move || {
+        let resolve = |p: &Path| resolutions.get(&*p.to_string_lossy()).copied().unwrap_or(fs::Resolve::Keep);
+        fs::transfer(&self::paths(paths), Path::new(&dest), mv, resolve)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -359,8 +370,8 @@ pub fn run() {
             rename,
             trash,
             relocate,
-            copy,
-            move_items,
+            conflicts,
+            transfer,
             read_text,
             read_bytes,
             list_archive,

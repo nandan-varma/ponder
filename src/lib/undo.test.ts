@@ -16,13 +16,20 @@ beforeEach(() => {
 });
 
 test("undoing a move moves items back in reverse order; redo replays it", async () => {
-  recordTransfer(true, ["/a/x", "/a/y"], ["/d/x", "/d/y"]);
+  recordTransfer({ sources: ["/a/x", "/a/y"], created: ["/d/x", "/d/y"], replaced: [] }, true);
   await step(true);
   expect(relocate).toHaveBeenLastCalledWith([["/d/y", "/a/y"], ["/d/x", "/a/x"]]);
   expect(canUndo()).toBe(false);
   await step(false);
   expect(relocate).toHaveBeenLastCalledWith([["/a/x", "/d/x"], ["/a/y", "/d/y"]]);
   expect(canRedo()).toBe(false);
+});
+
+test("undoing a replacing copy trashes the copy, then puts the replaced item back", async () => {
+  recordTransfer({ sources: ["/a/f"], created: ["/d/f"], replaced: [["/d/f", "/T1"]] }, false);
+  await step(true);
+  expect(trash).toHaveBeenCalledWith(["/d/f"]);
+  expect(relocate).toHaveBeenLastCalledWith([["/T1", "/d/f"]]);
 });
 
 test("undoing a create trashes it; redo puts it back from the Trash", async () => {
@@ -43,7 +50,7 @@ test("redoing a trash tracks the new Trash location", async () => {
 });
 
 test("moves into the same folder and empty ops aren't journaled; new ops clear redo", async () => {
-  recordTransfer(true, ["/d/x"], ["/d/x"]);
+  recordTransfer({ sources: ["/d/x"], created: ["/d/x"], replaced: [] }, true);
   expect(canUndo()).toBe(false);
   record("A", { t: "create", paths: ["/d/a"] });
   await step(true);

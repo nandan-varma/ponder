@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api } from "./api";
+import { api, type Transferred } from "./api";
 import { reload, useListing } from "./listing";
 import { basename, dirname } from "./path";
 import { useStore } from "./store";
@@ -32,11 +32,13 @@ export function record(label: string, ...steps: Step[]) {
 }
 
 /** Journals a copy (undo trashes the copies) or a move (undo moves them back). */
-export function recordTransfer(moved: boolean, sources: string[], created: string[]) {
+export function recordTransfer({ sources, created, replaced }: Transferred, moved: boolean) {
   const n = created.length;
   const what = n === 1 ? `“${basename(created[0]!)}”` : `${n} items`;
-  if (moved) record(`Move of ${what}`, { t: "move", pairs: sources.map((s, i) => [s, created[i]!] as [string, string]).filter(([a, b]) => a !== b) });
-  else record(`Copy of ${what}`, { t: "create", paths: created });
+  // Replaced items were trashed first, so undo puts them back last.
+  const trash: Step = { t: "trash", pairs: replaced.filter(([, t]) => t) };
+  if (moved) record(`Move of ${what}`, trash, { t: "move", pairs: zip(sources, created).filter(([a, b]) => a !== b) });
+  else record(`Copy of ${what}`, trash, { t: "create", paths: created });
 }
 
 const flip = (pairs: [string, string][]) => pairs.map(([a, b]) => [b, a] as [string, string]).reverse();

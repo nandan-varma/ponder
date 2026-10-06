@@ -8,7 +8,8 @@ import { reload, useListing } from "./listing";
 import { basename, dirname } from "./path";
 import { useStore } from "./store";
 import { attempt, toast } from "./toast";
-import { canRedo, canUndo, record, recordTransfer, step } from "./undo";
+import { transfer } from "./transfer";
+import { canRedo, canUndo, record, step } from "./undo";
 
 export interface Command {
   id: string;
@@ -47,9 +48,8 @@ async function paste(move: boolean) {
   // A ⌘X'd set moves; anything else copied (including from Finder) copies.
   const shouldMove = move || (cut !== null && cut.length === sources.length && cut.every((p, i) => p === sources[i]));
   const dest = cwd();
-  const created = await attempt(() => (shouldMove ? api.move(sources, dest) : api.copy(sources, dest)));
+  const created = await transfer(sources, dest, shouldMove);
   if (!created) return;
-  recordTransfer(shouldMove, sources, created);
   if (shouldMove) st().set({ cut: null });
   await reload();
   // Navigated away meanwhile: don't select paths that aren't listed.
@@ -190,9 +190,8 @@ export const commands: Command[] = [
     enabled: hasSelection,
     run: async () => {
       const dest = cwd();
-      const created = await attempt(() => api.copy(selected(), dest));
+      const created = await transfer(selected(), dest, false);
       if (!created) return;
-      recordTransfer(false, selected(), created);
       await reload();
       if (cwd() === dest) st().select(created);
     },

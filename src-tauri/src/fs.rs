@@ -3,7 +3,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
@@ -168,35 +168,97 @@ fn file_name(p: &Path) -> Result<String> {
         .ok_or_else(|| Error::Msg(format!("{} has no file name", p.display())))
 }
 
-pub fn copy_items(sources: &[PathBuf], dest: &Path) -> Result<Vec<PathBuf>> {
-    sources
-        .iter()
-        .map(|src| {
-            if dest.starts_with(src) {
-                return Err(Error::Msg(format!("Can't copy “{}” into itself", src.display())));
-            }
-            let to = unique_path(dest, &file_name(src)?);
-            copy_recursive(src, &to)?;
-            Ok(to)
-        })
-        .collect()
+/// How to settle a name already taken in the destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Resolve {
+    /// Trash the existing item, then take its name.
+    Replace,
+    /// Land beside it as `name 2`.
+    Keep,
+    Skip,
 }
 
-pub fn move_items(sources: &[PathBuf], dest: &Path) -> Result<Vec<PathBuf>> {
-    sources
-        .iter()
-        .map(|src| {
-            if src.parent() == Some(dest) {
-                return Ok(src.clone());
+#[derive(Debug, Default, Serialize)]
+pub struct Transferred {
+    /// Sources that were transferred, aligned with `created`.
+    pub sources: Vec<PathBuf>,
+    pub created: Vec<PathBuf>,
+    /// Items replaced, with where they went in the Trash.
+    pub replaced: Vec<(PathBuf, PathBuf)>,
+}
+
+/// The existing item `src` would collide with in `dest`. Same-folder copies
+/// (duplicates) and moves (no-ops) never collide.
+fn collision(src: &Path, dest: &Path) -> Option<PathBuf> {
+    if src.parent() == Some(dest) {
+        return None;
+    }
+    let to = dest.join(src.file_name()?);
+    (to.symlink_metadata().is_ok() && !same_file(src, &to)).then_some(to)
+}
+
+/// Sources whose name is already taken in `dest`.
+pub fn conflicts(sources: &[PathBuf], dest: &Path) -> Vec<PathBuf> {
+    sources.iter().filter(|s| collision(s, dest).is_some()).cloned().collect()
+}
+
+/// Copies or moves `sources` into `dest`, settling name collisions with `resolve`.
+pub fn transfer(sources: &[PathBuf], dest: &Path, mv: bool, resolve: impl Fn(&Path) -> Resolve) -> Result<Transferred> {
+    let verb = if mv { "move" } else { "copy" };
+    let mut out = Transferred::default();
+    for src in sources {
+        // Check the source before touching a conflicting destination. In
+        // particular, Replace must not trash a valid file for a stale drag.
+        fs::symlink_metadata(src)?;
+        if mv && src.parent() == Some(dest) {
+            out.sources.push(src.clone());
+            out.created.push(src.clone());
+            continue;
+        }
+        if dest.starts_with(src) {
+            return Err(Error::Msg(format!("Can't {verb} “{}” into itself", src.display())));
+        }
+        let mut replaced = None;
+        let to = match collision(src, dest) {
+            Some(existing) => match resolve(src) {
+                Resolve::Skip => continue,
+                Resolve::Keep => unique_path(dest, &file_name(src)?),
+                Resolve::Replace => {
+                    if src.starts_with(&existing) {
+                        return Err(Error::Msg(format!(
+                            "Can't replace “{}” with an item inside it",
+                            existing.display()
+                        )));
+                    }
+                    let trashed = trash_items(std::slice::from_ref(&existing))?;
+                    replaced = Some((existing.clone(), trashed.into_iter().next().unwrap_or_default()));
+                    existing
+                }
+            },
+            None => unique_path(dest, &file_name(src)?),
+        };
+        let result = if mv { move_one(src, &to) } else { copy_recursive(src, &to) };
+        if let Err(err) = result {
+            if let Some((original, trashed)) = replaced {
+                // A failed copy may have left a partial destination. Remove
+                // it before restoring the item that Replace put in Trash.
+                if to.symlink_metadata().is_ok() {
+                    if to.is_dir() { fs::remove_dir_all(&to)? } else { fs::remove_file(&to)? }
+                }
+                if !trashed.as_os_str().is_empty() {
+                    move_one(&trashed, &original)?;
+                }
             }
-            if dest.starts_with(src) {
-                return Err(Error::Msg(format!("Can't move “{}” into itself", src.display())));
-            }
-            let to = unique_path(dest, &file_name(src)?);
-            move_one(src, &to)?;
-            Ok(to)
-        })
-        .collect()
+            return Err(err);
+        }
+        if let Some(pair) = replaced {
+            out.replaced.push(pair);
+        }
+        out.sources.push(src.clone());
+        out.created.push(to);
+    }
+    Ok(out)
 }
 
 fn move_one(src: &Path, to: &Path) -> Result<()> {
@@ -329,12 +391,32 @@ mod tests {
         let dest = d.path().join("dest");
         fs::create_dir(&dest).unwrap();
 
-        let copied = copy_items(std::slice::from_ref(&src), &dest).unwrap();
+        let keep = |_: &Path| Resolve::Keep;
+        let copied = transfer(std::slice::from_ref(&src), &dest, false, keep).unwrap().created;
         assert_eq!(fs::read_to_string(copied[0].join("nested/f")).unwrap(), "x");
 
-        let moved = move_items(std::slice::from_ref(&src), &dest).unwrap();
+        let moved = transfer(std::slice::from_ref(&src), &dest, true, keep).unwrap().created;
         assert_eq!(moved[0], dest.join("src 2"));
         assert!(!src.exists());
+    }
+
+    #[test]
+    fn conflicts_skip_and_same_folder_copies() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (d.path().join("a"), d.path().join("b"));
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        fs::write(a.join("f"), "new").unwrap();
+        fs::write(a.join("g"), "g").unwrap();
+        fs::write(b.join("f"), "old").unwrap();
+        let srcs = [a.join("f"), a.join("g")];
+        assert_eq!(conflicts(&srcs, &b), vec![a.join("f")]);
+        // Duplicating in place is never a conflict.
+        assert!(conflicts(&srcs, &a).is_empty());
+
+        let t = transfer(&srcs, &b, false, |_| Resolve::Skip).unwrap();
+        assert_eq!(t.created, vec![b.join("g")]);
+        assert_eq!(fs::read_to_string(b.join("f")).unwrap(), "old");
     }
 
     #[test]
@@ -342,7 +424,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let inner = d.path().join("inner");
         fs::create_dir(&inner).unwrap();
-        assert!(copy_items(&[d.path().to_path_buf()], &inner).is_err());
+        assert!(transfer(&[d.path().to_path_buf()], &inner, false, |_| Resolve::Keep).is_err());
     }
 
     #[test]
