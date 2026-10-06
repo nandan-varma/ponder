@@ -1,0 +1,243 @@
+mod error;
+mod fs;
+mod git;
+#[cfg(target_os = "macos")]
+mod macos;
+mod search;
+mod watch;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use tauri::http::{Response, StatusCode};
+use tauri::{AppHandle, Manager, State};
+
+use error::{Error, Result};
+
+/// Runs filesystem work off the async runtime's worker threads.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| Error::Msg(e.to_string()))?
+}
+
+/// Runs `f` on the AppKit main thread and waits for its result.
+#[cfg(target_os = "macos")]
+fn on_main<T: Send + 'static>(
+    app: &AppHandle,
+    f: impl FnOnce(objc2::MainThreadMarker) -> T + Send + 'static,
+) -> Result<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let mtm = objc2::MainThreadMarker::new().expect("run_on_main_thread runs on main");
+        let _ = tx.send(f(mtm));
+    })
+    .map_err(|e| Error::Msg(e.to_string()))?;
+    rx.recv().map_err(|e| Error::Msg(e.to_string()))
+}
+
+fn paths(v: Vec<String>) -> Vec<PathBuf> {
+    v.into_iter().map(PathBuf::from).collect()
+}
+
+fn strings(v: Vec<PathBuf>) -> Vec<String> {
+    v.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
+}
+
+#[tauri::command]
+fn places() -> (Vec<fs::Place>, Vec<fs::Place>) {
+    (fs::places(), fs::volumes())
+}
+
+#[tauri::command]
+async fn list_dir(path: String) -> Result<Vec<fs::Entry>> {
+    blocking(move || fs::list_dir(Path::new(&path))).await
+}
+
+#[tauri::command]
+async fn stat(path: String) -> Result<fs::Entry> {
+    blocking(move || fs::entry(Path::new(&path))).await
+}
+
+#[tauri::command]
+async fn create_dir(parent: String, name: String) -> Result<String> {
+    blocking(move || fs::create_dir(Path::new(&parent), &name).map(|p| p.to_string_lossy().into_owned())).await
+}
+
+#[tauri::command]
+async fn create_file(parent: String, name: String) -> Result<String> {
+    blocking(move || fs::create_file(Path::new(&parent), &name).map(|p| p.to_string_lossy().into_owned())).await
+}
+
+#[tauri::command]
+async fn rename(path: String, name: String) -> Result<String> {
+    blocking(move || fs::rename(Path::new(&path), &name).map(|p| p.to_string_lossy().into_owned())).await
+}
+
+#[tauri::command]
+async fn trash(paths: Vec<String>) -> Result<()> {
+    blocking(move || fs::trash_items(&self::paths(paths))).await
+}
+
+#[tauri::command]
+async fn copy(paths: Vec<String>, dest: String) -> Result<Vec<String>> {
+    blocking(move || fs::copy_items(&self::paths(paths), Path::new(&dest)).map(strings)).await
+}
+
+#[tauri::command]
+async fn move_items(paths: Vec<String>, dest: String) -> Result<Vec<String>> {
+    blocking(move || fs::move_items(&self::paths(paths), Path::new(&dest)).map(strings)).await
+}
+
+#[tauri::command]
+async fn read_text(path: String, max: usize) -> Result<Option<fs::TextPreview>> {
+    blocking(move || fs::read_text(Path::new(&path), max)).await
+}
+
+#[tauri::command]
+async fn git_info(dir: String) -> Result<Option<git::GitInfo>> {
+    blocking(move || git::info(Path::new(&dir))).await
+}
+
+#[tauri::command]
+async fn search(app: AppHandle, root: String, query: String, limit: usize) -> Result<Option<Vec<search::Hit>>> {
+    let g = app.state::<search::Generation>().next();
+    blocking(move || Ok(search::fuzzy(Path::new(&root), &query, limit, &app.state::<search::Generation>(), g))).await
+}
+
+#[tauri::command]
+fn watch(app: AppHandle, watchers: State<watch::Watchers>, id: String, path: String) -> Result<()> {
+    watchers.watch(app, id, Path::new(&path))
+}
+
+#[tauri::command]
+fn unwatch(watchers: State<watch::Watchers>, id: String) {
+    watchers.unwatch(&id);
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn quick_look(app: AppHandle, paths: Vec<String>, index: usize, action: String) -> Result<bool> {
+    use macos::QuickLook;
+    let action = match action.as_str() {
+        "toggle" => QuickLook::Toggle,
+        "update" => QuickLook::Update,
+        "close" => QuickLook::Close,
+        other => return Err(Error::Msg(format!("unknown quick look action {other}"))),
+    };
+    on_main(&app, move |mtm| {
+        macos::quick_look(mtm, &paths, index, action);
+        macos::quick_look_visible(mtm)
+    })
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn pasteboard_write(paths: Vec<String>) -> bool {
+    macos::write_files(&paths)
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn pasteboard_read() -> Vec<String> {
+    macos::read_files()
+}
+
+/// Writes the item's icon to the cache dir so the drag plugin can show it.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn drag_icon(app: AppHandle, path: String) -> Result<String> {
+    let dir = app.path().app_cache_dir().map_err(|e| Error::Msg(e.to_string()))?;
+    blocking(move || {
+        std::fs::create_dir_all(&dir)?;
+        let png = macos::icon_png(&path, 64.0).ok_or_else(|| Error::Msg("no icon".into()))?;
+        let out = dir.join("drag-icon.png");
+        std::fs::write(&out, png)?;
+        Ok(out.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+/// Icons for regular files depend only on their extension; folders and bundles
+/// can carry custom icons, so those are cached per path.
+#[cfg(target_os = "macos")]
+fn icon_cache_key(path: &Path, size: u32) -> String {
+    match path.extension() {
+        Some(ext) if !path.is_dir() => format!("{size}:.{}", ext.to_string_lossy().to_lowercase()),
+        _ => format!("{size}:{}", path.display()),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn icon_response(
+    req: &tauri::http::Request<Vec<u8>>,
+    cache: &Mutex<HashMap<String, Arc<Vec<u8>>>>,
+) -> Response<Vec<u8>> {
+    let uri = req.uri();
+    // convertFileSrc encodes the whole path, so it arrives as `/%2FUsers%2F…`.
+    let decoded = percent_encoding::percent_decode_str(uri.path()).decode_utf8_lossy();
+    let path = format!("/{}", decoded.trim_start_matches('/'));
+    let size =
+        uri.query().and_then(|q| q.strip_prefix("s=")).and_then(|s| s.parse::<u32>().ok()).unwrap_or(32).clamp(16, 512);
+    let key = icon_cache_key(Path::new(&path), size);
+    let cached = cache.lock().expect("icon cache").get(&key).cloned();
+    let png = cached.or_else(|| {
+        let png = Arc::new(macos::icon_png(&path, size as f64)?);
+        cache.lock().expect("icon cache").insert(key, png.clone());
+        Some(png)
+    });
+    match png {
+        Some(png) => Response::builder()
+            .header("Content-Type", "image/png")
+            .header("Cache-Control", "max-age=3600")
+            .body(png.to_vec()),
+        None => Response::builder().status(StatusCode::NOT_FOUND).body(vec![]),
+    }
+    .expect("static response parts are valid")
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_pty::init())
+        .plugin(tauri_plugin_drag::init())
+        .manage(watch::Watchers::default())
+        .manage(search::Generation::default());
+
+    #[cfg(target_os = "macos")]
+    let builder = {
+        let cache: Arc<Mutex<HashMap<String, Arc<Vec<u8>>>>> = Arc::default();
+        builder.register_asynchronous_uri_scheme_protocol("icon", move |_ctx, req, responder| {
+            let cache = cache.clone();
+            std::thread::spawn(move || responder.respond(icon_response(&req, &cache)));
+        })
+    };
+
+    builder
+        .invoke_handler(tauri::generate_handler![
+            places,
+            list_dir,
+            stat,
+            create_dir,
+            create_file,
+            rename,
+            trash,
+            copy,
+            move_items,
+            read_text,
+            git_info,
+            search,
+            watch,
+            unwatch,
+            #[cfg(target_os = "macos")]
+            quick_look,
+            #[cfg(target_os = "macos")]
+            pasteboard_write,
+            #[cfg(target_os = "macos")]
+            pasteboard_read,
+            #[cfg(target_os = "macos")]
+            drag_icon,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
