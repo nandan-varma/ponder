@@ -57,7 +57,7 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
       <Header cols={cols} template={template} scrolled={scrolled} />
       <div
         ref={scrollRef}
-        className="min-h-0 flex-1 overflow-auto"
+        className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]"
         onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
         onMouseDown={backgroundMouseDown}
         onContextMenu={backgroundContextMenu}
@@ -163,11 +163,13 @@ function Header({ cols, template, scrolled }: { cols: ColumnId[]; template: stri
       style={{ gridTemplateColumns: template }}
       onContextMenu={showColumnMenu}
       className={clsx(
-        "grid h-8 shrink-0 items-center border-b px-2 text-caption text-faint transition-colors",
+        // Same column edges as the rows: their 6px inset + 1px border + 2px padding, plus the 10px scrollbar gutter on the right.
+        "grid h-8 shrink-0 items-center border-b pr-[19px] pl-[9px] text-caption text-faint transition-colors",
         scrolled ? "border-stroke shadow-[0_1px_0_var(--glass-edge)]" : "border-transparent",
       )}
     >
-      <SortButton label="Name" sortKey="name" className="pl-9" />
+      {/* Lines up with the file name: the row's 8px padding, 18px icon and 8px gap. */}
+      <SortButton label="Name" sortKey="name" className="pl-[34px]" />
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={cols} strategy={horizontalListSortingStrategy}>
           {cols.map((id) => (
