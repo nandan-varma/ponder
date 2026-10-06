@@ -1,5 +1,5 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Code2, Copy, Eye, Folder, SquareArrowOutUpRight } from "lucide-react";
+import { Code2, Copy, Eye, Folder, LoaderCircle, SquareArrowOutUpRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { run } from "../lib/commands";
 import { IconButton, Splitter } from "./ui";
@@ -159,6 +159,15 @@ function Meta({ label, value, mono }: { label: string; value: string; mono?: boo
   );
 }
 
+/** Shown only if loading outlasts a short delay, so fast reads don't flash. */
+function Loading() {
+  return (
+    <Centered>
+      <LoaderCircle size={16} className="text-faint [animation:fade_150ms_ease-out_250ms_both,spin_1s_linear_infinite]" aria-label="Loading preview" />
+    </Centered>
+  );
+}
+
 function Centered({ children }: { children: React.ReactNode }) {
   return <div className="grid h-full min-h-48 place-items-center p-6">{children}</div>;
 }
@@ -225,7 +234,7 @@ function TextOrBinary({ entry, ext }: { entry: Entry; ext: string }) {
     () => (entry.size > 20_000_000 ? Promise.resolve(null) : api.readText(entry.path, TEXT_MAX)),
     [entry.path, entry.size],
   );
-  if (text === undefined) return null;
+  if (text === undefined) return <Loading />;
   if (text === null) return <Hex entry={entry} />;
   if (!text.truncated && (ext === "csv" || ext === "tsv")) return <Table text={text.text} sep={ext === "tsv" ? "\t" : ","} />;
   return <Code text={text} name={ext || entry.name} />;
@@ -367,7 +376,7 @@ function FontSample({ entry }: { entry: Entry }) {
 
 function Archive({ entry }: { entry: Entry }) {
   const list = useAsync<ArchiveListing>(() => api.listArchive(entry.path), [entry.path]);
-  if (list === undefined) return null;
+  if (list === undefined) return <Loading />;
   if (!list)
     return (
       <Centered>
@@ -405,6 +414,8 @@ function FolderSummary({ entry }: { entry: Entry }) {
     <Centered>
       <div className="flex flex-col items-center gap-3 text-center">
         <FileIcon entry={entry} size={128} />
+        {list === undefined && <LoaderCircle size={14} className="text-faint [animation:fade_150ms_ease-out_250ms_both,spin_1s_linear_infinite]" aria-label="Loading folder" />}
+        {list === null && <div className="text-xs text-faint">Can’t read this folder</div>}
         {list && (
           <div className="space-y-0.5 text-xs text-muted">
             <div>
