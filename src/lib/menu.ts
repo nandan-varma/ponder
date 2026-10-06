@@ -18,6 +18,7 @@ import { isEditable } from "./keyboard";
 import { useListing } from "./listing";
 import { useStore } from "./store";
 import { attempt } from "./toast";
+import { useJournal } from "./undo";
 
 const ACCEL: Record<string, string> = { mod: "Cmd", alt: "Alt", shift: "Shift", ctrl: "Ctrl", up: "Up", down: "Down", backspace: "Backspace", space: "Space", enter: "Enter" };
 export const accelerator = (s?: string) => s?.split("+").map((p) => ACCEL[p] ?? p.toUpperCase()).join("+");
@@ -143,7 +144,7 @@ async function openWith(): Promise<Item[]> {
 }
 
 /** Items placed by hand in the menu bar rather than by group. */
-const NATIVE_EDIT = new Set(["edit.copy", "edit.cut", "edit.paste", "edit.selectAll"]);
+const NATIVE_EDIT = new Set(["edit.undo", "edit.redo", "edit.copy", "edit.cut", "edit.paste", "edit.selectAll"]);
 
 /** Accelerators that are also text-editing keys (⌘⌫ deletes to line start, ⌘↑/↓ jump). */
 const TEXT_KEYS = /\+(Backspace|Up|Down|Left|Right)$/;
@@ -174,6 +175,14 @@ export async function installMenuBar() {
     else runFromMenu("edit.selectAll");
   });
 
+  // Undo/Redo edit text in a focused field, else undo file operations.
+  const textOr = (id: string, native: "undo" | "redo") => () => {
+    if (isEditable(document.activeElement)) document.execCommand(native);
+    else if (!blocked(command(id))) runFromMenu(id);
+  };
+  const undo = await barItem(command("edit.undo"), textOr("edit.undo", "undo"));
+  const redo = await barItem(command("edit.redo"), textOr("edit.redo", "redo"));
+
   const windowMenu = await Submenu.new({
     text: "Window",
     items: [{ item: "Minimize" }, { item: "Maximize" }, sep, ...(await group("Window")), sep, { item: "BringAllToFront" }],
@@ -188,7 +197,7 @@ export async function installMenuBar() {
       { text: "File", items: [...(await group("File")), sep, ...(await group("Open"))] },
       {
         text: "Edit",
-        items: [{ item: "Undo" }, { item: "Redo" }, sep, { item: "Cut" }, { item: "Copy" }, { item: "Paste" }, selectAll, sep, ...(await group("Edit"))],
+        items: [undo, redo, sep, { item: "Cut" }, { item: "Copy" }, { item: "Paste" }, selectAll, sep, ...(await group("Edit"))],
       },
       { text: "View", items: [...(await group("View")), sep, { item: "Fullscreen" }] },
       { text: "Go", items: await group("Go") },
@@ -204,13 +213,15 @@ export async function installMenuBar() {
   const shown = new Map<MenuItem, boolean>();
   const refresh = () => {
     for (const [c, m] of live) {
-      const on = (c.enabled?.() ?? true) && !blocked(c);
+      // Undo/Redo stay enabled in text fields, where they edit the text.
+      const text = (c.id === "edit.undo" || c.id === "edit.redo") && isEditable(document.activeElement);
+      const on = text || ((c.enabled?.() ?? true) && !blocked(c));
       if (shown.get(m) !== on) void m.setEnabled(on);
       shown.set(m, on);
     }
   };
   refresh();
-  const unsubs = [useStore.subscribe(refresh), useListing.subscribe(refresh)];
+  const unsubs = [useStore.subscribe(refresh), useListing.subscribe(refresh), useJournal.subscribe(refresh)];
   document.addEventListener("focusin", refresh);
   document.addEventListener("focusout", refresh);
   return () => {

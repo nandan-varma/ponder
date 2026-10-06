@@ -68,7 +68,10 @@ export const api = {
   createDir: (parent: string, name = "untitled folder") => invoke<string>("create_dir", { parent, name }),
   createFile: (parent: string, name = "untitled.txt") => invoke<string>("create_file", { parent, name }),
   rename: (path: string, name: string) => invoke<string>("rename", { path, name }),
-  trash: (paths: string[]) => invoke<void>("trash", { paths }),
+  /** Resolves to where each item landed in the Trash (in order). */
+  trash: (paths: string[]) => invoke<string[]>("trash", { paths }),
+  /** Moves each `[from, to]` to exactly `to`; fails rather than overwrite. */
+  relocate: (pairs: [string, string][]) => invoke<void>("relocate", { pairs }),
   copy: (paths: string[], dest: string) => invoke<string[]>("copy", { paths, dest }),
   move: (paths: string[], dest: string) => invoke<string[]>("move_items", { paths, dest }),
   readText: (path: string, max = 256 * 1024) => invoke<TextPreview | null>("read_text", { path, max }),

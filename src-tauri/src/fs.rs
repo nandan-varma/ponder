@@ -191,19 +191,54 @@ pub fn move_items(sources: &[PathBuf], dest: &Path) -> Result<Vec<PathBuf>> {
                 return Err(Error::Msg(format!("Can't move “{}” into itself", src.display())));
             }
             let to = unique_path(dest, &file_name(src)?);
-            if fs::rename(src, &to).is_err() {
-                // Cross-volume: copy then remove.
-                copy_recursive(src, &to)?;
-                if src.is_dir() { fs::remove_dir_all(src)? } else { fs::remove_file(src)? }
-            }
+            move_one(src, &to)?;
             Ok(to)
         })
         .collect()
 }
 
-pub fn trash_items(paths: &[PathBuf]) -> Result<()> {
-    trash::delete_all(paths)?;
+fn move_one(src: &Path, to: &Path) -> Result<()> {
+    if fs::rename(src, to).is_err() {
+        // Cross-volume: copy then remove.
+        copy_recursive(src, to)?;
+        if fs::symlink_metadata(src)?.is_dir() { fs::remove_dir_all(src)? } else { fs::remove_file(src)? }
+    }
     Ok(())
+}
+
+/// Moves each `from` to its exact `to` path; never overwrites. Undo/redo replays journaled moves with this.
+pub fn relocate(pairs: &[(PathBuf, PathBuf)]) -> Result<()> {
+    for (from, to) in pairs {
+        if to.symlink_metadata().is_ok() && !same_file(from, to) {
+            return Err(Error::Msg(format!("“{}” already exists", to.display())));
+        }
+        move_one(from, to)?;
+    }
+    Ok(())
+}
+
+/// Moves items to the Trash and returns where each landed, so they can be put back.
+#[cfg(target_os = "macos")]
+pub fn trash_items(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let fm = NSFileManager::defaultManager();
+    paths
+        .iter()
+        .map(|p| {
+            let url = NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()));
+            let mut out = None;
+            fm.trashItemAtURL_resultingItemURL_error(&url, Some(&mut out))
+                .map_err(|e| Error::Msg(e.localizedDescription().to_string()))?;
+            let path = out.and_then(|u| u.path()).map(|s| PathBuf::from(s.to_string()));
+            path.ok_or_else(|| Error::Msg(format!("Trashed “{}” but lost track of it", p.display())))
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn trash_items(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    trash::delete_all(paths)?;
+    Ok(vec![])
 }
 
 #[derive(Debug, Serialize)]
@@ -304,6 +339,18 @@ mod tests {
         let inner = d.path().join("inner");
         fs::create_dir(&inner).unwrap();
         assert!(copy_items(&[d.path().to_path_buf()], &inner).is_err());
+    }
+
+    #[test]
+    fn relocate_moves_exactly_and_never_overwrites() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b, c) = (d.path().join("a"), d.path().join("b"), d.path().join("c"));
+        fs::write(&a, "a").unwrap();
+        fs::write(&b, "b").unwrap();
+        assert!(relocate(&[(a.clone(), b.clone())]).is_err());
+        relocate(&[(a.clone(), c.clone())]).unwrap();
+        assert!(!a.exists());
+        assert_eq!(fs::read_to_string(&c).unwrap(), "a");
     }
 
     #[test]
