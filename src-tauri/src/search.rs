@@ -81,9 +81,14 @@ impl Search {
         self.generation.load(Ordering::SeqCst) == g
     }
     fn cached(&self, root: &Path) -> Option<Arc<Vec<Item>>> {
-        let guard = self.index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (r, at, items) = guard.as_ref()?;
-        (r == root && at.elapsed() < INDEX_TTL).then(|| items.clone())
+        if r == root && at.elapsed() < INDEX_TTL {
+            return Some(items.clone());
+        }
+        // A stale index of up to MAX_WALK paths is tens of MB; don't keep it until the next walk ends.
+        *guard = None;
+        None
     }
 }
 
