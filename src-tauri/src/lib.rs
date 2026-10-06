@@ -48,9 +48,10 @@ fn strings(v: Vec<PathBuf>) -> Vec<String> {
     v.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
 }
 
+/// Off the main thread: stat()ing a stalled network volume would freeze the UI.
 #[tauri::command]
-fn places() -> (Vec<fs::Place>, Vec<fs::Place>) {
-    (fs::places(), fs::volumes())
+async fn places() -> Result<(Vec<fs::Place>, Vec<fs::Place>)> {
+    blocking(|| Ok((fs::places(), fs::volumes()))).await
 }
 
 /// Unmounts and ejects a volume, as Finder's eject button does.
