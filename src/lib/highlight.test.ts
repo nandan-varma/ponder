@@ -13,3 +13,9 @@ describe("highlight", () => {
     expect(await highlight("x", "xyz")).toBeNull();
   });
 });
+
+it("emits one block per line with no separating newlines", async () => {
+  const html = (await highlight("a\nb", "ts"))!;
+  expect(html.match(/class="line"/g)).toHaveLength(2);
+  expect(html).not.toMatch(/\n<span class="line"/);
+});

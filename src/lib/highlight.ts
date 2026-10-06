@@ -80,5 +80,7 @@ export async function highlight(code: string, extOrName: string): Promise<string
   })();
   const h = await highlighter;
   if (!h.getLoadedLanguages().includes(lang)) await h.loadLanguage(await LANGS[lang]!.load().then((m) => m.default));
-  return h.codeToHtml(code, { lang, themes: { light: "github-light", dark: "github-dark" }, defaultColor: "light" });
+  const html = h.codeToHtml(code, { lang, themes: { light: "github-light", dark: "github-dark" }, defaultColor: "light" });
+  // One block-level `.line` per source line (CSS numbers them), so drop the newlines between them.
+  return html.replace(/\n(?=<span class="line")/g, "");
 }
