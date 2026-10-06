@@ -17,8 +17,8 @@ const EDITORS = ["Visual Studio Code", "Cursor", "Zed"];
 export function Settings() {
   const close = () => useStore.getState().set({ settingsOpen: false });
   // Only the fields shown here: selection, listing and drag updates must not re-render the page.
-  const s = useStore(useShallow(({ appearance, blur, tint, defaultView, showHidden, foldersFirst, previewOpen, previewWidth, sort, columns, editor, shell, terminalFontSize, sidebarWidth, hiddenSections, hiddenPlaces, set }) => ({
-    appearance, blur, tint, defaultView, showHidden, foldersFirst, previewOpen, previewWidth, sort, columns, editor, shell, terminalFontSize, sidebarWidth, hiddenSections, hiddenPlaces, set,
+  const s = useStore(useShallow(({ appearance, blur, tint, defaultView, showHidden, foldersFirst, previewOpen, previewWidth, sort, columns, editor, shell, terminalFontSize, sidebarWidth, hiddenSections, hiddenPlaces, density, fontSize, set }) => ({
+    appearance, blur, tint, defaultView, showHidden, foldersFirst, previewOpen, previewWidth, sort, columns, editor, shell, terminalFontSize, sidebarWidth, hiddenSections, hiddenPlaces, density, fontSize, set,
   })));
   const [section, setSection] = useState<"appearance" | "files" | "sidebar" | "tools" | "access">("appearance");
   const custom = !EDITORS.includes(s.editor);
@@ -35,7 +35,7 @@ export function Settings() {
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex h-14 shrink-0 items-center glass-divider-bottom px-5">
         <Settings2 size={17} className="mr-2 text-muted" />
-        <h2 className="flex-1 text-[15px] font-semibold">Settings</h2>
+        <h2 className="flex-1 text-title font-semibold">Settings</h2>
         <IconButton label="Close settings" shortcut="esc" onClick={close}>
           <X size={14} />
         </IconButton>
@@ -44,7 +44,7 @@ export function Settings() {
         <nav aria-label="Settings sections" className="flex shrink-0 gap-1 overflow-x-auto border-b border-stroke p-2 sm:w-48 sm:flex-col sm:border-b-0 sm:border-r sm:p-3">
           {navigation.map(({ id, label, icon: Icon }) => (
             <button key={id} autoFocus={id === "appearance"} onClick={() => setSection(id)} aria-current={section === id ? "page" : undefined}
-              className={clsx("flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition-colors", section === id ? "glass-sidebar-active text-fg" : "text-muted hover:bg-hover hover:text-fg")}>
+              className={clsx("flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-body transition-colors", section === id ? "glass-sidebar-active text-fg" : "text-muted hover:bg-hover hover:text-fg")}>
               <Icon size={15} />{label}
             </button>
           ))}
@@ -99,8 +99,8 @@ export function Settings() {
             <Switch checked={s.sort.asc} onChange={(asc) => s.set({ sort: { ...s.sort, asc } })} />
           </Row>
         </Group>
-        <Group title="List columns" action={<button onClick={() => s.set({ columns: DEFAULT_COLUMNS, columnWidths: {} })} className="flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-accent hover:bg-hover"><RotateCcw size={12} /> Reset</button>}>
-          <p className="px-4 py-2 text-[12px] text-muted">Name is always shown. Drag column headers in the list to reorder or resize them.</p>
+        <Group title="List columns" action={<button onClick={() => s.set({ columns: DEFAULT_COLUMNS, columnWidths: {} })} className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-accent hover:bg-hover"><RotateCcw size={12} /> Reset</button>}>
+          <p className="px-4 py-2 text-xs text-muted">Name is always shown. Drag column headers in the list to reorder or resize them.</p>
           {COLUMN_IDS.map((id) => <Row key={id} label={COLUMNS[id].label}>
             <Switch checked={s.columns.includes(id)} onChange={() => s.set({ columns: toggleColumn(s.columns, id) })} />
           </Row>)}
@@ -182,16 +182,16 @@ export function Settings() {
   );
 }
 
-const field = "h-7 w-44 rounded-md border border-stroke bg-hover px-2 text-[12px] text-fg outline-none focus-visible:border-accent/70";
+const field = "h-7 w-44 rounded-md border border-stroke bg-hover px-2 text-xs text-fg outline-none focus-visible:border-accent/70";
 
 function PageTitle({ title, description }: { title: string; description: string }) {
-  return <div className="pb-2 pt-6"><h3 className="text-xl font-semibold">{title}</h3><p className="mt-1 text-[13px] text-muted">{description}</p></div>;
+  return <div className="pb-2 pt-6"><h3 className="text-xl font-semibold">{title}</h3><p className="mt-1 text-body text-muted">{description}</p></div>;
 }
 
 function Group({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="pt-5">
-      <div className="flex items-center justify-between pb-2"><h4 className="text-[12px] font-semibold text-muted">{title}</h4>{action}</div>
+      <div className="flex items-center justify-between pb-2"><h4 className="text-xs font-semibold text-muted">{title}</h4>{action}</div>
       <div className="divide-y divide-stroke rounded-xl border border-stroke bg-hover/30 shadow-[inset_0_1px_0_var(--glass-edge),0_8px_18px_-14px_var(--glass-shadow)]">{children}</div>
     </section>
   );
@@ -201,8 +201,8 @@ function Group({ title, action, children }: { title: string; action?: React.Reac
 function Row({ label, hint, plain, children }: { label: React.ReactNode; hint?: string; plain?: boolean; children: React.ReactNode }) {
   const Tag = plain ? "div" : "label";
   return (
-    <Tag className="flex min-h-12 items-center gap-3 px-4 py-2 text-[13px]">
-      <span className="min-w-0 flex-1"><span className="block">{label}</span>{hint && <span className="block text-[11px] text-muted">{hint}</span>}</span>
+    <Tag className="flex min-h-12 items-center gap-3 px-4 py-2 text-body">
+      <span className="min-w-0 flex-1"><span className="block">{label}</span>{hint && <span className="block text-caption text-muted">{hint}</span>}</span>
       {children}
     </Tag>
   );
@@ -229,7 +229,7 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
           aria-checked={value === k}
           tabIndex={value === k ? 0 : -1}
           onClick={() => onChange(k)}
-          className={clsx("rounded-md px-2.5 py-0.5 text-[12px] transition-colors", value === k ? "bg-raised text-fg shadow-sm" : "text-muted hover:text-fg")}
+          className={clsx("rounded-md px-2.5 py-0.5 text-xs transition-colors", value === k ? "bg-raised text-fg shadow-sm" : "text-muted hover:text-fg")}
         >
           {options[k]}
         </button>
@@ -258,7 +258,7 @@ function Range({ value, min, max, step, onChange, format }: { value: number; min
   return (
     <span className="flex items-center gap-2">
       <input type="range" value={value} min={min} max={max} step={step} onChange={(e) => onChange(Number(e.target.value))} className="w-28 accent-accent sm:w-36" />
-      <span className="w-12 text-right text-[11px] text-muted tabular-nums">{format(value)}</span>
+      <span className="w-12 text-right text-caption text-muted tabular-nums">{format(value)}</span>
     </span>
   );
 }
