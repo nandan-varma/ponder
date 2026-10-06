@@ -80,6 +80,15 @@ export interface Transferred {
   created: string[];
   /** Replaced items and where they went in the Trash. */
   replaced: [string, string][];
+  cancelled?: boolean;
+  /** A later item failed after `created` items had already completed. */
+  error?: string;
+}
+
+export interface CopyProgress {
+  copied: number;
+  total: number;
+  current: string;
 }
 
 export const isDir = (e: Pick<Entry, "targetKind">) => e.targetKind === "dir";
@@ -99,11 +108,17 @@ export const api = {
   /** Sources whose name is already taken in `dest`. */
   conflicts: (paths: string[], dest: string) => invoke<string[]>("conflicts", { paths, dest }),
   /** Copies (or moves) into `dest`; collisions not in `resolutions` keep both. */
-  transfer: (paths: string[], dest: string, mv: boolean, resolutions: Record<string, Resolve> = {}) =>
-    invoke<Transferred>("transfer", { paths, dest, mv, resolutions }),
+  transfer: (paths: string[], dest: string, mv: boolean, resolutions: Record<string, Resolve>, id: string, onProgress: (p: CopyProgress) => void) => {
+    const channel = new Channel<CopyProgress>();
+    channel.onmessage = onProgress;
+    return invoke<Transferred>("transfer", { paths, dest, mv, resolutions, id, onProgress: channel });
+  },
+  cancelTransfer: (id: string) => invoke<void>("cancel_transfer", { id }),
   readText: (path: string, max = 256 * 1024) => invoke<TextPreview | null>("read_text", { path, max }),
   readBytes: (path: string, max: number) => invoke<number[]>("read_bytes", { path, max }),
   listArchive: (path: string) => invoke<ArchiveListing>("list_archive", { path }),
+  compress: (paths: string[], parent: string) => invoke<string>("compress", { paths, parent }),
+  extract: (path: string) => invoke<string>("extract", { path }),
   gitInfo: (dir: string) => invoke<GitInfo | null>("git_info", { dir }),
   gitStage: (paths: string[]) => invoke<void>("git_stage", { paths }),
   gitUnstage: (paths: string[]) => invoke<void>("git_unstage", { paths }),

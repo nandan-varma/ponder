@@ -43,14 +43,38 @@ const pointless = (paths: string[], target: string) =>
 const outside = (e: MouseEvent) => e.clientX <= 0 || e.clientY <= 0 || e.clientX >= innerWidth - 1 || e.clientY >= innerHeight - 1;
 
 export function startInternalDrag(paths: string[], e: MouseEvent) {
+  let springTimer: ReturnType<typeof setTimeout> | null = null;
+  let springTarget: string | null = null;
+  let openedFolder: string | null = null;
+  const clearSpring = () => {
+    if (springTimer) clearTimeout(springTimer);
+    springTimer = null;
+    springTarget = null;
+  };
   const update = (ev: MouseEvent) => {
     const t = targetAt(ev.clientX, ev.clientY);
-    useDrag.setState({ paths, x: ev.clientX, y: ev.clientY, copy: ev.altKey, target: t && !pointless(paths, t) ? t : null });
+    const target = t && !pointless(paths, t) ? t : openedFolder === useListing.getState().path ? openedFolder : null;
+    useDrag.setState({ paths, x: ev.clientX, y: ev.clientY, copy: ev.altKey, target });
+    if (target !== springTarget) {
+      clearSpring();
+      if (target && target !== PIN_ZONE && target !== useListing.getState().path) {
+        springTarget = target;
+        springTimer = setTimeout(() => {
+          springTimer = null;
+          openedFolder = target;
+          useStore.getState().navigate(target);
+          // Keep the opened folder as the destination until the pointer moves.
+          useDrag.setState((s) => s && { ...s, target });
+        }, 700);
+      }
+    }
   };
   const end = () => {
+    clearSpring();
     window.removeEventListener("mousemove", move, true);
     window.removeEventListener("mouseup", up, true);
     window.removeEventListener("keydown", key, true);
+    window.removeEventListener("keyup", key, true);
     useDrag.setState(null, true);
   };
   const move = (ev: MouseEvent) => {
@@ -63,18 +87,19 @@ export function startInternalDrag(paths: string[], e: MouseEvent) {
       .catch((err) => toast(String(err), "error"));
   };
   const up = (ev: MouseEvent) => {
-    const { target, copy } = useDrag.getState() ?? {};
+    const { target } = useDrag.getState() ?? {};
     end();
     ev.preventDefault();
-    if (target) void drop(paths, target, copy ?? false);
+    if (target) void drop(paths, target, ev.altKey);
   };
   const key = (ev: KeyboardEvent) => {
     if (ev.key === "Escape") end();
-    else if (ev.key === "Alt") useDrag.setState((s) => s && { ...s, copy: true });
+    else if (ev.key === "Alt") useDrag.setState((s) => s && { ...s, copy: ev.type === "keydown" });
   };
   window.addEventListener("mousemove", move, true);
   window.addEventListener("mouseup", up, true);
   window.addEventListener("keydown", key, true);
+  window.addEventListener("keyup", key, true);
   update(e);
 }
 
@@ -84,10 +109,10 @@ async function drop(paths: string[], target: string, copy: boolean) {
   if (!sources.length) return;
   const done = await transfer(sources, target, !copy);
   if (!done) return;
-  const n = done.length;
-  toast(`${copy ? "Copied" : "Moved"} ${n} item${n === 1 ? "" : "s"} to ${target.split("/").pop() || "/"}`);
+  const n = done.created.length;
+  if (!done.cancelled && !done.error && n) toast(`${copy ? "Copied" : "Moved"} ${n} item${n === 1 ? "" : "s"} to ${target.split("/").pop() || "/"}`);
   await reload();
-  if (target === useListing.getState().path) useStore.getState().select(done);
+  if (target === useListing.getState().path) useStore.getState().select(done.created);
 }
 
 /** Drops from other apps. Same targets; falls back to the current folder. */

@@ -75,22 +75,44 @@ async function apply(step: Step, undo: boolean): Promise<string[]> {
 export const canUndo = () => useJournal.getState().done.length > 0;
 export const canRedo = () => useJournal.getState().undone.length > 0;
 
+function units(s: Step): Step[] {
+  if (s.t === "create") return s.paths.map((path, i) => ({ t: "create", paths: [path], trashed: s.trashed?.[i] ? [s.trashed[i]!] : undefined }));
+  return s.pairs.map((pair) => ({ t: s.t, pairs: [pair] }));
+}
+
 /** Undoes (or redoes) the latest op, then selects what it brought back. */
 export async function step(undo: boolean) {
   const j = useJournal.getState();
   const op = (undo ? j.done : j.undone).at(-1);
   if (!op) return;
-  // Pop first: a failed op is dropped rather than retried forever.
-  useJournal.setState(undo ? { done: j.done.slice(0, -1) } : { undone: j.undone.slice(0, -1) });
-  const steps = undo ? [...op.steps].reverse() : op.steps;
+  const all = op.steps.flatMap(units);
+  const steps = undo ? [...all].reverse() : all;
   const produced: string[] = [];
-  try {
-    for (const s of steps) produced.push(...(await apply(s, undo)));
-  } catch (e) {
-    toast(`Couldn't ${undo ? "undo" : "redo"} ${op.label}: ${String(e)}`, "error");
+  let completed = 0;
+  let failure: unknown;
+  for (const s of steps) {
+    try {
+      produced.push(...(await apply(s, undo)));
+      completed++;
+    } catch (e) {
+      failure = e;
+      break;
+    }
+  }
+  const finished = undo ? steps.slice(0, completed).reverse() : steps.slice(0, completed);
+  const remaining = undo ? steps.slice(completed).reverse() : steps.slice(completed);
+  useJournal.setState((s) => undo ? {
+    done: [...s.done.slice(0, -1), ...(remaining.length ? [{ label: op.label, steps: remaining }] : [])],
+    undone: [...s.undone, ...(finished.length ? [{ label: op.label, steps: finished }] : [])],
+  } : {
+    undone: [...s.undone.slice(0, -1), ...(remaining.length ? [{ label: op.label, steps: remaining }] : [])],
+    done: [...s.done, ...(finished.length ? [{ label: op.label, steps: finished }] : [])],
+  });
+  if (failure) {
+    toast(`Couldn't ${undo ? "undo" : "redo"} ${op.label}: ${String(failure)}`, "error");
+    await reload();
     return;
   }
-  useJournal.setState((s) => (undo ? { undone: [...s.undone, op] } : { done: [...s.done, op] }));
   toast(`${undo ? "Undid" : "Redid"} ${op.label}`);
   await reload();
   const cwd = useListing.getState().path;

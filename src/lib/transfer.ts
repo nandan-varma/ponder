@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import { api, type Resolve } from "./api";
-import { attempt } from "./toast";
+import { api, type CopyProgress, type Resolve } from "./api";
+import { attempt, toast } from "./toast";
 import { recordTransfer } from "./undo";
 
 export interface Conflict {
@@ -14,6 +14,20 @@ export interface Conflict {
 
 /** The name-conflict question on screen, if any. */
 export const useConflict = create<Conflict | null>(() => null);
+
+export interface ActiveCopy extends CopyProgress {
+  id: string;
+  cancelling: boolean;
+}
+
+export const useCopyProgress = create<ActiveCopy | null>(() => null);
+
+export function cancelCopy() {
+  const copy = useCopyProgress.getState();
+  if (!copy || copy.cancelling) return;
+  useCopyProgress.setState({ ...copy, cancelling: true });
+  void api.cancelTransfer(copy.id);
+}
 
 const ask = (source: string, dest: string, remaining: number) =>
   new Promise<{ resolve: Resolve; all: boolean } | null>((answer) =>
@@ -37,15 +51,26 @@ export async function resolveConflicts(taken: string[], dest: string, prompt = a
 
 /**
  * Copies or moves `sources` into `dest`, asking how to settle taken names,
- * and journals the result for undo. Resolves to the created paths.
+ * and journals every completed item for undo, including on partial failure.
  */
 export async function transfer(sources: string[], dest: string, move: boolean) {
   const taken = await attempt(() => api.conflicts(sources, dest));
   if (!taken) return;
   const resolutions = await resolveConflicts(taken, dest);
   if (!resolutions) return;
-  const done = await attempt(() => api.transfer(sources, dest, move, resolutions));
+  const id = crypto.randomUUID();
+  if (!move) useCopyProgress.setState({ id, copied: 0, total: 0, current: "", cancelling: false });
+  const done = await attempt(() => api.transfer(sources, dest, move, resolutions, id, (progress) => {
+    const current = useCopyProgress.getState();
+    if (current?.id === id) useCopyProgress.setState({ ...current, ...progress });
+  }));
+  if (useCopyProgress.getState()?.id === id) useCopyProgress.setState(null, true);
   if (!done) return;
-  recordTransfer(done, move);
-  return done.created;
+  if (done.created.length) recordTransfer(done, move);
+  if (done.cancelled) {
+    toast(`Copy stopped${done.created.length ? ` · ${done.created.length} item${done.created.length === 1 ? "" : "s"} completed` : ""}`);
+  } else if (done.error) {
+    toast(`Transfer stopped: ${done.error}`, "error");
+  }
+  return done;
 }

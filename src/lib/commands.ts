@@ -3,6 +3,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, isDir, type Entry } from "./api";
+import { useBatchRename } from "./batchRename";
 import { repoRelative } from "./git";
 import { reload, useListing } from "./listing";
 import { basename, dirname } from "./path";
@@ -48,12 +49,15 @@ async function paste(move: boolean) {
   // A ⌘X'd set moves; anything else copied (including from Finder) copies.
   const shouldMove = move || (cut !== null && cut.length === sources.length && cut.every((p, i) => p === sources[i]));
   const dest = cwd();
-  const created = await transfer(sources, dest, shouldMove);
-  if (!created) return;
-  if (shouldMove) st().set({ cut: null });
+  const done = await transfer(sources, dest, shouldMove);
+  if (!done) return;
+  if (shouldMove) {
+    const remaining = sources.filter((p) => !done.sources.includes(p));
+    st().set({ cut: (done.cancelled || done.error) && remaining.length ? remaining : null });
+  }
   await reload();
   // Navigated away meanwhile: don't select paths that aren't listed.
-  if (cwd() === dest) st().select(created);
+  if (cwd() === dest) st().select(done.created);
 }
 
 async function create(kind: "dir" | "file") {
@@ -183,6 +187,13 @@ export const commands: Command[] = [
     run: () => st().set({ renaming: selected()[0] }),
   },
   {
+    id: "file.batchRename",
+    title: "Rename Multiple…",
+    group: "File",
+    enabled: () => selectedEntries().length > 1,
+    run: () => useBatchRename.getState().open(selectedEntries()),
+  },
+  {
     id: "file.duplicate",
     title: "Duplicate",
     group: "File",
@@ -190,10 +201,39 @@ export const commands: Command[] = [
     enabled: hasSelection,
     run: async () => {
       const dest = cwd();
-      const created = await transfer(selected(), dest, false);
-      if (!created) return;
+      const done = await transfer(selected(), dest, false);
+      if (!done) return;
       await reload();
-      if (cwd() === dest) st().select(created);
+      if (cwd() === dest) st().select(done.created);
+    },
+  },
+  {
+    id: "file.compress",
+    title: "Compress to ZIP",
+    group: "File",
+    enabled: hasSelection,
+    run: async () => {
+      const dest = cwd();
+      const path = await attempt(() => api.compress(selected(), dest));
+      if (!path) return;
+      await reload();
+      if (cwd() === dest) st().select([path]);
+      toast(`Created “${basename(path)}”`);
+    },
+  },
+  {
+    id: "file.extract",
+    title: "Extract ZIP",
+    group: "File",
+    enabled: () => selectedEntries().length === 1 && /\.zip$/i.test(selectedEntries()[0]!.name) && !isDir(selectedEntries()[0]!),
+    run: async () => {
+      const source = selected()[0];
+      if (!source) return;
+      const path = await attempt(() => api.extract(source));
+      if (!path) return;
+      await reload();
+      if (cwd() === dirname(path)) st().select([path]);
+      toast(`Extracted to “${basename(path)}”`);
     },
   },
   {

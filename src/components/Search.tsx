@@ -33,8 +33,8 @@ export function SearchField() {
   const recentSearches = useStore((s) => s.recentSearches);
   const { text: q, filters, filtered } = parseQuery(query);
 
-  const remember = () => {
-    const value = query.trim();
+  const remember = (search = query) => {
+    const value = search.trim();
     if (!value) return;
     const recentSearches = [value, ...useStore.getState().recentSearches.filter((s) => s !== value)].slice(0, 10);
     set({ recentSearches });
@@ -78,6 +78,7 @@ export function SearchField() {
     selectFirst();
   };
   const reveal = ({ path, isDir }: Result) => {
+    remember();
     input.current?.blur();
     if (isDir) return useStore.getState().navigate(path);
     useStore.getState().visit(path, true);
@@ -107,17 +108,22 @@ export function SearchField() {
   };
 
   const row = (i: number) => ({
+    type: "button" as const,
     "data-result": i,
     onMouseMove: () => setActive(i),
+    onFocus: () => setActive(i),
+    onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation(),
     onClick: () => reveal(results[i]!),
     className: clsx(
-      "flex h-8 cursor-default items-center gap-2.5 rounded-lg px-2.5 text-[13px]",
+      "flex h-8 w-full cursor-default items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] focus-visible:outline-2 focus-visible:outline-accent",
       i === active ? "bg-accent-soft text-fg" : "text-muted",
     ),
   });
 
   return (
-    <div className="relative shrink">
+    <div className="relative shrink" onFocusCapture={() => setFocused(true)} onBlurCapture={(e) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false);
+    }}>
       <label
         className={clsx(
           "flex h-8 w-72 items-center gap-2 rounded-lg px-2.5 transition-[background-color,box-shadow] duration-150",
@@ -130,8 +136,6 @@ export function SearchField() {
           ref={input}
           value={query}
           onChange={(e) => set({ filter: e.target.value })}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
           onKeyDown={onKeyDown}
           placeholder="Search"
           title="Filter with ext:ts, kind:image, size:>10mb, or modified:<7d"
@@ -140,7 +144,7 @@ export function SearchField() {
           className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
         />
         {query ? (
-          <button aria-label="Clear search" onClick={() => set({ filter: "" })} className="text-faint hover:text-fg">
+          <button aria-label="Clear search" onKeyDown={(e) => e.stopPropagation()} onClick={() => set({ filter: "" })} className="text-faint hover:text-fg">
             <X size={13} />
           </button>
         ) : (
@@ -152,7 +156,7 @@ export function SearchField() {
         <div onMouseDown={(e) => e.preventDefault()} className="absolute top-full right-0 z-40 mt-1.5 w-72 rounded-xl border border-stroke bg-popover p-1.5 shadow-xl backdrop-blur-2xl">
           <Heading>Recent searches</Heading>
           {recentSearches.map((s) => (
-            <button key={s} onClick={() => set({ filter: s })} className="block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs text-muted hover:bg-hover hover:text-fg">{s}</button>
+            <button key={s} onKeyDown={(e) => e.stopPropagation()} onClick={() => { remember(s); set({ filter: s }); input.current?.focus(); }} className="block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">{s}</button>
           ))}
         </div>
       )}
@@ -174,21 +178,21 @@ export function SearchField() {
           <div className="min-h-0 overflow-y-auto p-1.5">
             {names.length > 0 && <Heading>In subfolders</Heading>}
             {names.map((h, i) => (
-              <div key={h.path} {...row(i)}>
+              <button key={h.path} aria-label={`Reveal ${h.rel}`} {...row(i)}>
                 <FileIcon entry={{ path: h.path, name: basename(h.path), size: 0 }} size={16} />
                 <Highlighted text={h.rel} indices={h.indices} />
-              </div>
+              </button>
             ))}
             {lines.length > 0 && <Heading>In file contents</Heading>}
             {lines.map((l, j) => (
-              <div key={`${l.path}:${l.line}`} {...row(names.length + j)}>
+              <button key={`${l.path}:${l.line}`} aria-label={`Reveal ${l.rel}, line ${l.line}`} {...row(names.length + j)}>
                 <FileIcon entry={{ path: l.path, name: basename(l.path), size: 0 }} size={16} />
                 <span className="w-44 shrink-0 truncate text-fg" title={l.rel}>
                   {basename(l.path)}
                   <span className="ml-1 font-mono text-[11px] text-faint">:{l.line}</span>
                 </span>
                 <Snippet text={l.text} query={q} />
-              </div>
+              </button>
             ))}
             {!busy && !results.length && (
               <div className="px-3 py-4 text-center text-xs text-faint">No matches in subfolders of {tildify(root, home)}</div>

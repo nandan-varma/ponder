@@ -1,3 +1,4 @@
+mod archive;
 mod error;
 mod fs;
 mod git;
@@ -8,8 +9,9 @@ mod rank;
 mod search;
 mod watch;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tauri::http::{Response, StatusCode};
@@ -113,12 +115,59 @@ async fn transfer(
     dest: String,
     mv: bool,
     resolutions: HashMap<String, fs::Resolve>,
+    id: String,
+    on_progress: Channel<fs::CopyProgress>,
+    transfers: State<'_, Transfers>,
 ) -> Result<fs::Transferred> {
-    blocking(move || {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    {
+        let mut state = transfers.0.lock().unwrap();
+        if state.queued.remove(&id) {
+            cancelled.store(true, Ordering::Relaxed);
+        }
+        state.active.insert(id.clone(), cancelled.clone());
+    }
+    let result = blocking(move || {
         let resolve = |p: &Path| resolutions.get(&*p.to_string_lossy()).copied().unwrap_or(fs::Resolve::Keep);
-        fs::transfer(&self::paths(paths), Path::new(&dest), mv, resolve)
+        fs::transfer_with_progress(
+            &self::paths(paths),
+            Path::new(&dest),
+            mv,
+            resolve,
+            |p| {
+                let _ = on_progress.send(p.clone());
+            },
+            || cancelled.load(Ordering::Relaxed),
+            !mv,
+        )
     })
-    .await
+    .await;
+    transfers.0.lock().unwrap().active.remove(&id);
+    result
+}
+
+#[derive(Default)]
+struct Transfers(Mutex<TransferState>);
+
+#[derive(Default)]
+struct TransferState {
+    active: HashMap<String, Arc<AtomicBool>>,
+    queued: HashSet<String>,
+}
+
+#[tauri::command]
+fn cancel_transfer(id: String, transfers: State<'_, Transfers>) {
+    let mut state = transfers.0.lock().unwrap();
+    if let Some(flag) = state.active.get(&id) {
+        flag.store(true, Ordering::Relaxed);
+    } else {
+        // The cancel command can arrive before the transfer command registers.
+        // IDs are unique; cap stale requests if a transfer never arrives.
+        if state.queued.len() >= 128 {
+            state.queued.clear();
+        }
+        state.queued.insert(id);
+    }
 }
 
 #[tauri::command]
@@ -134,6 +183,19 @@ async fn read_bytes(path: String, max: usize) -> Result<Vec<u8>> {
 #[tauri::command]
 async fn list_archive(path: String) -> Result<preview::ArchiveListing> {
     blocking(move || preview::list_archive(Path::new(&path))).await
+}
+
+#[tauri::command]
+async fn compress(paths: Vec<String>, parent: String) -> Result<String> {
+    blocking(move || {
+        archive::compress(&self::paths(paths), Path::new(&parent)).map(|p| p.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn extract(path: String) -> Result<String> {
+    blocking(move || archive::extract(Path::new(&path)).map(|p| p.to_string_lossy().into_owned())).await
 }
 
 #[tauri::command]
@@ -350,6 +412,7 @@ pub fn run() {
     };
 
     builder
+        .manage(Transfers::default())
         .setup(|app| {
             #[cfg(target_os = "macos")]
             macos::init(app.handle());
@@ -375,9 +438,12 @@ pub fn run() {
             relocate,
             conflicts,
             transfer,
+            cancel_transfer,
             read_text,
             read_bytes,
             list_archive,
+            compress,
+            extract,
             git_info,
             git_stage,
             git_unstage,

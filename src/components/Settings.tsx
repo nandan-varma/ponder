@@ -240,7 +240,7 @@ function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean
 function Range({ value, min, max, step, onChange, format }: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; format: (v: number) => string }) {
   return (
     <span className="flex items-center gap-2">
-      <input aria-label="Adjust value" type="range" value={value} min={min} max={max} step={step} onChange={(e) => onChange(Number(e.target.value))} className="w-28 accent-accent sm:w-36" />
+      <input type="range" value={value} min={min} max={max} step={step} onChange={(e) => onChange(Number(e.target.value))} className="w-28 accent-accent sm:w-36" />
       <span className="w-12 text-right text-[11px] text-muted tabular-nums">{format(value)}</span>
     </span>
   );

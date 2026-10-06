@@ -1,10 +1,10 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { isDir, type Entry, type GitStatus } from "../lib/api";
 import { layout } from "../lib/keyboard";
 import { useListing } from "../lib/listing";
-import { backgroundContextMenu, backgroundMouseDown, itemContextMenu, itemMouseDown } from "../lib/pointer";
+import { backgroundContextMenu, itemContextMenu, itemMouseDown } from "../lib/pointer";
 import { useStore } from "../lib/store";
 import { FileIcon } from "./FileIcon";
 import { GitBadge } from "./GitBadge";
@@ -22,6 +22,40 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
   const cut = useStore((s) => s.cut);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [columns, setColumns] = useState(1);
+  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const marqueeActive = useRef(false);
+
+  const onBackgroundMouseDown = (e: MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("[data-path]")) return;
+    e.preventDefault();
+    const el = scrollRef.current;
+    if (!el) return;
+    const bounds = el.getBoundingClientRect();
+    const origin = { x: e.clientX - bounds.left + el.scrollLeft, y: e.clientY - bounds.top + el.scrollTop };
+    const original = e.metaKey || e.shiftKey ? useStore.getState().selection : [];
+    marqueeActive.current = true;
+    if (!original.length) useStore.getState().select([]);
+    const move = (ev: globalThis.MouseEvent) => {
+      const x = ev.clientX - bounds.left + el.scrollLeft;
+      const y = ev.clientY - bounds.top + el.scrollTop;
+      const box = { x: Math.min(origin.x, x), y: Math.min(origin.y, y), w: Math.abs(x - origin.x), h: Math.abs(y - origin.y) };
+      setMarquee(box);
+      const hits = entries.filter((_, i) => {
+        const left = PAD + (i % columns) * TILE_W;
+        const top = PAD + Math.floor(i / columns) * TILE_H;
+        return box.x < left + TILE_W && box.x + box.w > left && box.y < top + TILE_H && box.y + box.h > top;
+      }).map((entry) => entry.path);
+      useStore.getState().select([...new Set([...original, ...hits])]);
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      setMarquee(null);
+      marqueeActive.current = false;
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  };
 
   useEffect(() => {
     const el = scrollRef.current!;
@@ -44,8 +78,19 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
   const cursor = selection.at(-1);
   useEffect(() => {
     const i = entries.findIndex((e) => e.path === cursor);
-    if (i >= 0) virtual.scrollToIndex(Math.floor(i / columns), { align: "auto" });
-  }, [cursor, entries, columns, virtual]);
+    if (i < 0 || marqueeActive.current) return;
+    // Keep focus with keyboard navigation, but leave search and rename inputs alone.
+    const focusedTile = scrollRef.current?.contains(document.activeElement) &&
+      document.activeElement?.getAttribute("role") === "gridcell";
+    virtual.scrollToIndex(Math.floor(i / columns), { align: "auto" });
+    if (!focusedTile || renaming) return;
+    const frame = requestAnimationFrame(() => {
+      const tile = Array.from(scrollRef.current?.querySelectorAll<HTMLElement>("[role=gridcell]") ?? [])
+        .find((el) => el.dataset.path === cursor);
+      tile?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [cursor, entries, columns, virtual, renaming]);
 
   // Memoized: the virtualizer re-renders this on every scroll frame.
   const selected = useMemo(() => new Set(selection), [selection]);
@@ -54,23 +99,31 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
   return (
     <div
       ref={scrollRef}
+      role="grid"
+      aria-label="Files"
+      aria-rowcount={rows}
+      aria-colcount={columns}
       className="min-h-0 flex-1 overflow-auto"
-      onMouseDown={backgroundMouseDown}
+      onMouseDown={onBackgroundMouseDown}
       onContextMenu={backgroundContextMenu}
     >
-      <div style={{ height: virtual.getTotalSize() }} className="relative" onMouseDown={backgroundMouseDown}>
+      <div style={{ height: virtual.getTotalSize() }} className="relative">
+        {marquee && <div className="pointer-events-none absolute z-10 border border-accent bg-accent-soft" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}
         {virtual.getVirtualItems().map((v) => (
           <div
             key={v.key}
+            role="row"
+            aria-rowindex={v.index + 1}
             className="absolute flex"
             style={{ transform: `translateY(${v.start}px)`, left: PAD, height: TILE_H }}
-            onMouseDown={backgroundMouseDown}
           >
-            {entries.slice(v.index * columns, v.index * columns + columns).map((entry) => (
+            {entries.slice(v.index * columns, v.index * columns + columns).map((entry, column) => (
               <Tile
                 key={entry.path}
                 entry={entry}
                 selected={selected.has(entry.path)}
+                tabbable={entry.path === cursor || (!cursor && v.index === 0 && column === 0)}
+                column={column + 1}
                 renaming={renaming === entry.path}
                 dimmed={cutSet.has(entry.path)}
                 dropping={dropTarget === entry.path}
@@ -87,6 +140,8 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
 const Tile = memo(function Tile({
   entry,
   selected,
+  tabbable,
+  column,
   renaming,
   dimmed,
   dropping,
@@ -94,6 +149,8 @@ const Tile = memo(function Tile({
 }: {
   entry: Entry;
   selected: boolean;
+  tabbable: boolean;
+  column: number;
   renaming: boolean;
   dimmed: boolean;
   dropping: boolean;
@@ -103,6 +160,14 @@ const Tile = memo(function Tile({
   return (
     <div
       data-path={entry.path}
+      role="gridcell"
+      aria-label={entry.name}
+      aria-selected={selected}
+      aria-colindex={column}
+      tabIndex={tabbable ? 0 : -1}
+      onFocus={() => {
+        if (!selected) useStore.getState().select([entry.path]);
+      }}
       data-drop={folder ? entry.path : undefined}
       onMouseDown={(e) => itemMouseDown(e, entry)}
       onContextMenu={(e) => itemContextMenu(e, entry)}

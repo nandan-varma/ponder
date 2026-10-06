@@ -18,10 +18,10 @@ beforeEach(() => {
 test("undoing a move moves items back in reverse order; redo replays it", async () => {
   recordTransfer({ sources: ["/a/x", "/a/y"], created: ["/d/x", "/d/y"], replaced: [] }, true);
   await step(true);
-  expect(relocate).toHaveBeenLastCalledWith([["/d/y", "/a/y"], ["/d/x", "/a/x"]]);
+  expect(relocate.mock.calls.slice(-2).map(([pairs]) => pairs)).toEqual([[["/d/y", "/a/y"]], [["/d/x", "/a/x"]]]);
   expect(canUndo()).toBe(false);
   await step(false);
-  expect(relocate).toHaveBeenLastCalledWith([["/a/x", "/d/x"], ["/a/y", "/d/y"]]);
+  expect(relocate.mock.calls.slice(-2).map(([pairs]) => pairs)).toEqual([[["/a/x", "/d/x"]], [["/a/y", "/d/y"]]]);
   expect(canRedo()).toBe(false);
 });
 
@@ -59,10 +59,22 @@ test("moves into the same folder and empty ops aren't journaled; new ops clear r
   expect(canRedo()).toBe(false);
 });
 
-test("a failed undo drops the op", async () => {
+test("a failed undo remains retryable", async () => {
   record("A", { t: "move", pairs: [["/a", "/b"]] });
   relocate.mockRejectedValueOnce(new Error("exists"));
   await step(true);
-  expect(canUndo()).toBe(false);
+  expect(canUndo()).toBe(true);
   expect(canRedo()).toBe(false);
+  await step(true);
+  expect(canUndo()).toBe(false);
+});
+
+test("a partial undo keeps completed and remaining moves on opposite stacks", async () => {
+  record("A", { t: "move", pairs: [["/a", "/b"], ["/c", "/d"]] });
+  relocate.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("exists"));
+  await step(true);
+  expect(canUndo()).toBe(true);
+  expect(canRedo()).toBe(true);
+  expect(useJournal.getState().done.at(-1)?.steps).toEqual([{ t: "move", pairs: [["/a", "/b"]] }]);
+  expect(useJournal.getState().undone.at(-1)?.steps).toEqual([{ t: "move", pairs: [["/c", "/d"]] }]);
 });

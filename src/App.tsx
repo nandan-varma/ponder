@@ -16,6 +16,7 @@ import { Toasts } from "./components/Toasts";
 import { listenForExternalDrops, useDropTarget } from "./lib/dnd";
 import { DragGhost } from "./components/DragGhost";
 import { FileDialogs } from "./components/FileDialogs";
+import { BatchRename } from "./components/BatchRename";
 import { useKeyboard } from "./lib/keyboard";
 import { useDirectorySync, useListing } from "./lib/listing";
 import { installMenuBar } from "./lib/menu";
@@ -75,6 +76,7 @@ export default function App() {
       </div>
       <Settings />
       <FileDialogs />
+      <BatchRename />
       <DragGhost />
       <Toasts />
     </div>
