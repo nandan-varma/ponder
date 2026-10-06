@@ -352,7 +352,7 @@ function Sample({ fontSize, density }: { fontSize: number; density: Density }) {
             </div>
           ))}
         </div>
-        <div className="my-1.5 mr-1.5 min-w-0 flex-1 overflow-hidden rounded-lg border border-stroke bg-card pb-1">
+        <div className="my-1.5 mr-1.5 min-w-0 flex-1 overflow-hidden rounded-lg border border-stroke bg-hover/40 pb-1">
           <div className="flex items-center justify-between glass-divider-bottom px-3 py-1.5 text-muted" style={{ fontSize: px(11) }}>
             <span>Name</span>
             <span>Size</span>
