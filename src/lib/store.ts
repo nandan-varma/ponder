@@ -32,6 +32,7 @@ interface State {
   previewOpen: boolean;
   terminalOpen: boolean;
   sidebarWidth: number;
+  previewWidth: number;
   /** Visible list-view columns after Name, in display order. */
   columns: ColumnId[];
   /** User-set list-view column widths in px. */
@@ -132,6 +133,7 @@ export const useStore = create<State & Actions>()(
         previewOpen: true,
         terminalOpen: false,
         sidebarWidth: 220,
+        previewWidth: 320,
         columns: DEFAULT_COLUMNS,
         columnWidths: {},
         filter: "",
@@ -240,6 +242,7 @@ export const useStore = create<State & Actions>()(
         sort,
         previewOpen,
         sidebarWidth,
+        previewWidth: s.previewWidth,
         pinned,
         visits,
         columns: s.columns,
