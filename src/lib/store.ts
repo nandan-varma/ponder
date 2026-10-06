@@ -50,6 +50,8 @@ interface State {
   pathEditing: boolean;
   /** Recently closed tabs, newest last, for ⇧⌘T. Session only. */
   closedTabs: Tab[];
+  /** Tiles per row in the grid view, so ↑/↓ move by a row. Session only. */
+  gridColumns: number;
 
   // Settings
   appearance: Appearance;
@@ -260,6 +262,7 @@ export const useStore = create<State & Actions>()(
         settingsOpen: false,
         onboardingComplete: false,
         closedTabs: [],
+        gridColumns: 1,
         pathEditing: false,
         appearance: "system",
         blur: 24,
