@@ -154,3 +154,7 @@ export const iconUrl = (path: string, size = 32) =>
   `${convertFileSrc(path, "icon")}?s=${size * window.devicePixelRatio}`;
 
 export const assetUrl = (path: string) => convertFileSrc(path);
+
+/** A small Quick Look thumbnail, cached natively; `modified` busts the cache when the file changes. */
+export const thumbUrl = (path: string, size: number, modified: number) =>
+  `${convertFileSrc(path, "thumb")}?s=${Math.round(size * window.devicePixelRatio)}&m=${modified}`;

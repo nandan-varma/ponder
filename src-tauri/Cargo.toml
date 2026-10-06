@@ -57,6 +57,8 @@ objc2-core-foundation = "0.3.2"
 objc2-core-graphics = "0.3.2"
 objc2-foundation = "0.3.2"
 objc2-quick-look-ui = "0.3.2"
+objc2-quick-look-thumbnailing = "0.3.2"
+block2 = "0.6"
 
 [dev-dependencies]
 tempfile = "3.27.0"

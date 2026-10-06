@@ -364,24 +364,39 @@ fn icon_cache_key(path: &Path, size: u32) -> String {
 }
 
 #[cfg(target_os = "macos")]
-fn icon_response(
+const THUMB_CACHE_MAX: usize = 512;
+
+/// Finder icons (`icon://`) or Quick Look thumbnails (`thumb://`) for `/<path>?s=<px>[&m=<mtime>]`.
+#[cfg(target_os = "macos")]
+fn image_response(
     req: &tauri::http::Request<Vec<u8>>,
     cache: &Mutex<HashMap<String, Arc<Vec<u8>>>>,
+    thumb: bool,
 ) -> Response<Vec<u8>> {
     let uri = req.uri();
     // convertFileSrc encodes the whole path, so it arrives as `/%2FUsers%2F…`.
     let decoded = percent_encoding::percent_decode_str(uri.path()).decode_utf8_lossy();
     let path = format!("/{}", decoded.trim_start_matches('/'));
-    let size =
-        uri.query().and_then(|q| q.strip_prefix("s=")).and_then(|s| s.parse::<u32>().ok()).unwrap_or(32).clamp(16, 512);
-    let key = icon_cache_key(Path::new(&path), size);
+    let param =
+        |name: &str| uri.query()?.split('&').find_map(|kv| kv.strip_prefix(name)?.strip_prefix('=')).map(str::to_owned);
+    let size = param("s").and_then(|s| s.parse::<u32>().ok()).unwrap_or(32).clamp(16, 512);
+    // Thumbnails show content, so they're keyed by modification time as well as path.
+    let key = if thumb {
+        format!("{size}:{}:{path}", param("m").unwrap_or_default())
+    } else {
+        icon_cache_key(Path::new(&path), size)
+    };
     let lock = || cache.lock().unwrap_or_else(PoisonError::into_inner);
     let cached = lock().get(&key).cloned();
     let png = cached.or_else(|| {
-        let png = Arc::new(macos::icon_png(&path, size as f64)?);
+        let png = Arc::new(if thumb {
+            macos::thumbnail_png(&path, size as f64)?
+        } else {
+            macos::icon_png(&path, size as f64)?
+        });
         let mut cache = lock();
-        // Per-path keys (folders, bundles) grow without bound while browsing; start over at the cap.
-        if cache.len() >= ICON_CACHE_MAX {
+        // Per-path keys grow without bound while browsing; start over at the cap.
+        if cache.len() >= if thumb { THUMB_CACHE_MAX } else { ICON_CACHE_MAX } {
             cache.clear();
         }
         cache.insert(key, png.clone());
@@ -423,12 +438,18 @@ pub fn run() {
 
     #[cfg(target_os = "macos")]
     let builder = {
-        let cache: Arc<Mutex<HashMap<String, Arc<Vec<u8>>>>> = Arc::default();
-        builder.register_asynchronous_uri_scheme_protocol("icon", move |_ctx, req, responder| {
-            let cache = cache.clone();
-            // The blocking pool reuses threads; a folder of icons would otherwise spawn one each.
-            tauri::async_runtime::spawn_blocking(move || responder.respond(icon_response(&req, &cache)));
-        })
+        let icons: Arc<Mutex<HashMap<String, Arc<Vec<u8>>>>> = Arc::default();
+        let thumbs: Arc<Mutex<HashMap<String, Arc<Vec<u8>>>>> = Arc::default();
+        builder
+            .register_asynchronous_uri_scheme_protocol("icon", move |_ctx, req, responder| {
+                let cache = icons.clone();
+                // The blocking pool reuses threads; a folder of icons would otherwise spawn one each.
+                tauri::async_runtime::spawn_blocking(move || responder.respond(image_response(&req, &cache, false)));
+            })
+            .register_asynchronous_uri_scheme_protocol("thumb", move |_ctx, req, responder| {
+                let cache = thumbs.clone();
+                tauri::async_runtime::spawn_blocking(move || responder.respond(image_response(&req, &cache, true)));
+            })
     };
 
     builder

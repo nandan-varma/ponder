@@ -70,7 +70,8 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
     count: rows,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => TILE_H,
-    overscan: 3,
+    // Rows just off screen start their thumbnails early, so scrolling reveals them ready.
+    overscan: 6,
     paddingStart: PAD,
     paddingEnd: PAD,
   });

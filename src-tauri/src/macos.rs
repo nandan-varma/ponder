@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void};
 use std::sync::OnceLock;
 
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -15,7 +16,11 @@ use objc2_app_kit::{
     NSWindowDelegate, NSWindowOrderingMode, NSWorkspace,
 };
 use objc2_foundation::{
-    NSArray, NSDictionary, NSFileManager, NSInteger, NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL,
+    NSArray, NSDictionary, NSError, NSFileManager, NSInteger, NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL,
+};
+use objc2_quick_look_thumbnailing::{
+    QLThumbnailGenerationRequest, QLThumbnailGenerationRequestRepresentationTypes, QLThumbnailGenerator,
+    QLThumbnailRepresentation,
 };
 use objc2_quick_look_ui::{QLPreviewItem, QLPreviewPanel, QLPreviewPanelDataSource, QLPreviewPanelDelegate};
 use serde::Serialize;
@@ -306,6 +311,34 @@ pub fn icon_png(path: &str, px: f64) -> Option<Vec<u8>> {
     Some(png.to_vec())
 }
 
+/// A Quick Look thumbnail of `path` (Finder's own, from the system cache when it has one)
+/// fitting `px`×`px`, as PNG. Blocks until Quick Look answers; call off the main thread.
+pub fn thumbnail_png(path: &str, px: f64) -> Option<Vec<u8>> {
+    let request = unsafe {
+        QLThumbnailGenerationRequest::initWithFileAtURL_size_scale_representationTypes(
+            QLThumbnailGenerationRequest::alloc(),
+            &file_url(path),
+            NSSize::new(px, px),
+            1.0,
+            QLThumbnailGenerationRequestRepresentationTypes::Thumbnail,
+        )
+    };
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let done = RcBlock::new(move |rep: *mut QLThumbnailRepresentation, _error: *mut NSError| {
+        // SAFETY: Quick Look passes a valid representation or null.
+        let image = unsafe { rep.as_ref() }.map(|r| unsafe { r.CGImage() });
+        let rep = image.map(|cg| NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &cg));
+        let png = rep.and_then(|r| unsafe {
+            r.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+        });
+        let _ = tx.try_send(png.map(|d| d.to_vec()));
+    });
+    unsafe {
+        QLThumbnailGenerator::sharedGenerator().generateBestRepresentationForRequest_completionHandler(&request, &done)
+    };
+    rx.recv_timeout(std::time::Duration::from_secs(10)).ok().flatten()
+}
+
 /// Puts file URLs on the general pasteboard so Finder and other apps can paste them.
 pub fn write_files(paths: &[String]) -> bool {
     let pb = NSPasteboard::generalPasteboard();
@@ -393,4 +426,18 @@ pub fn confirm(mtm: MainThreadMarker, message: &str, info: &str, action: &str) -
     destroy.setKeyEquivalent(&NSString::from_str(""));
     alert.addButtonWithTitle(&NSString::from_str("Cancel")).setKeyEquivalent(&NSString::from_str("\r"));
     alert.runModal() == NSAlertFirstButtonReturn
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thumbnails_an_image() {
+        let d = tempfile::tempdir().unwrap();
+        let png = d.path().join("a.png");
+        std::fs::write(&png, icon_png("/System/Applications/Calculator.app", 512.0).unwrap()).unwrap();
+        let thumb = thumbnail_png(png.to_str().unwrap(), 64.0).unwrap();
+        assert!(thumb.starts_with(b"\x89PNG"));
+    }
 }
