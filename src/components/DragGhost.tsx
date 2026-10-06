@@ -11,7 +11,7 @@ export function DragGhost() {
   const first = paths[0]!;
   return (
     <div
-      className="pointer-events-none fixed z-50 flex items-center gap-2 rounded-lg border border-stroke bg-popover py-1 pr-2.5 pl-1.5 text-xs shadow-[0_10px_30px_-8px_rgb(0_0_0/0.5)] backdrop-blur-xl"
+      className="pointer-events-none fixed z-50 flex items-center gap-2 rounded-lg border border-stroke bg-popover py-1 pr-2.5 pl-1.5 text-xs shadow-float backdrop-blur-xl"
       style={{ left: x + 14, top: y + 10 }}
     >
       <FileIcon entry={{ path: first, name: basename(first), size: 0 }} size={20} />

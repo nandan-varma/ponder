@@ -1,4 +1,4 @@
-import { closestCenter, DndContext, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import clsx from "clsx";
@@ -13,7 +13,7 @@ import { trackMouse } from "../lib/pointer";
 import { rankRecents } from "../lib/visits";
 import { resizedWidth, sidebarCss, SIDEBAR_WIDTH, useActiveTab, useStore, type SectionId } from "../lib/store";
 import { attempt, toast } from "../lib/toast";
-import { Splitter } from "./ui";
+import { Splitter, useSortSensors } from "./ui";
 
 const ICONS: Record<string, LucideIcon> = {
   home: House,
@@ -186,8 +186,7 @@ function Section({
   onReorder?: (paths: string[]) => void;
 }) {
   const collapsed = useStore((s) => s.collapsedSections.includes(id));
-  // A small activation distance keeps plain clicks as clicks.
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useSortSensors();
   const paths = items.map((i) => i.path);
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {

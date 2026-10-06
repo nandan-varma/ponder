@@ -64,7 +64,7 @@ export default function App() {
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar dropTarget={dropTarget} />
-        <main data-drop={settingsOpen ? undefined : activePath} className="mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-stroke bg-transparent shadow-[0_8px_30px_-12px_rgb(0_0_0/0.5)]">
+        <main data-drop={settingsOpen ? undefined : activePath} className="mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-stroke bg-transparent shadow-card">
           {settingsOpen ? <Settings /> : <>
           <FolderBar />
           <div className="flex min-h-0 flex-1">
