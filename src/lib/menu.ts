@@ -101,10 +101,21 @@ async function openWith(): Promise<Item[]> {
 /** Items placed by hand in the menu bar rather than by group. */
 const NATIVE_EDIT = new Set(["edit.copy", "edit.cut", "edit.paste", "edit.selectAll"]);
 
+/** Accelerators that are also text-editing keys (⌘⌫ deletes to line start, ⌘↑/↓ jump). */
+const TEXT_KEYS = /\+(Backspace|Up|Down|Left|Right)$/;
+
+/**
+ * Menu bar items that must not act right now: everything but the app menu
+ * while Settings is open, and text-editing accelerators while a field has focus.
+ */
+const blocked = (c: Command) =>
+  (useStore.getState().settingsOpen && c.group !== "App") ||
+  (isEditable(document.activeElement) && TEXT_KEYS.test(menuAccelerator(c) ?? ""));
+
 /** The macOS menu bar, generated from the command registry. */
 export async function installMenuBar() {
   const live: [Command, MenuItem][] = [];
-  const barItem = async (c: Command, run = () => runFromMenu(c.id)) => {
+  const barItem = async (c: Command, run = () => !blocked(c) && runFromMenu(c.id)) => {
     const m = await MenuItem.new({ id: c.id, text: c.title, accelerator: menuAccelerator(c), action: run });
     live.push([c, m]);
     return m;
@@ -149,12 +160,18 @@ export async function installMenuBar() {
   const shown = new Map<MenuItem, boolean>();
   const refresh = () => {
     for (const [c, m] of live) {
-      const on = c.enabled?.() ?? true;
+      const on = (c.enabled?.() ?? true) && !blocked(c);
       if (shown.get(m) !== on) void m.setEnabled(on);
       shown.set(m, on);
     }
   };
   refresh();
   const unsubs = [useStore.subscribe(refresh), useListing.subscribe(refresh)];
-  return () => unsubs.forEach((u) => u());
+  document.addEventListener("focusin", refresh);
+  document.addEventListener("focusout", refresh);
+  return () => {
+    unsubs.forEach((u) => u());
+    document.removeEventListener("focusin", refresh);
+    document.removeEventListener("focusout", refresh);
+  };
 }
