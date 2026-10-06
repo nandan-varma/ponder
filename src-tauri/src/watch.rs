@@ -26,5 +26,4 @@ impl Watchers {
         self.0.lock().expect("watchers lock").insert(id, debouncer);
         Ok(())
     }
-
 }

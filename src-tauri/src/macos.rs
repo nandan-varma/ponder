@@ -177,15 +177,26 @@ thread_local! {
 }
 
 /// Shows the system Share menu for `paths` at the mouse cursor. Must run on the main thread.
-pub fn share(window: &NSWindow, paths: &[String]) {
+/// A rect in the webview's coordinates: CSS pixels, origin top-left.
+#[derive(serde::Deserialize)]
+pub struct Anchor {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+pub fn share(window: &NSWindow, paths: &[String], anchor: Anchor) {
     let Some(view) = window.contentView() else { return };
     let urls: Vec<_> = paths.iter().map(|p| file_url(p)).collect();
     let items = NSArray::from_retained_slice(&urls);
     // SAFETY: NSSharingServicePicker takes an untyped array of shareable objects; NSURL is one.
     let items = unsafe { &*(&*items as *const NSArray<NSURL>).cast::<NSArray<AnyObject>>() };
     let picker = unsafe { NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), items) };
-    let at = view.convertPoint_fromView(window.mouseLocationOutsideOfEventStream(), None);
-    picker.showRelativeToRect_ofView_preferredEdge(NSRect::new(at, NSSize::new(1.0, 1.0)), &view, NSRectEdge::MinY);
+    // The webview fills the content view; AppKit's y axis points up unless flipped.
+    let y = if view.isFlipped() { anchor.y } else { view.bounds().size.height - anchor.y - anchor.height };
+    let rect = NSRect::new(NSPoint::new(anchor.x, y), NSSize::new(anchor.width, anchor.height));
+    picker.showRelativeToRect_ofView_preferredEdge(rect, &view, NSRectEdge::MinY);
     PICKER.with_borrow_mut(|slot| *slot = Some(picker));
 }
 

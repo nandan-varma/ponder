@@ -83,8 +83,9 @@ export const api = {
   /** Resolves to whether the panel is visible afterwards. */
   quickLook: (paths: string[], index: number, action: "toggle" | "update" | "close") =>
     invoke<boolean>("quick_look", { paths, index, action }),
-  /** Shows the system Share menu at the mouse cursor. */
-  share: (paths: string[]) => invoke<void>("share", { paths }),
+  /** Shows the system Share menu below `anchor` (window coordinates, CSS px). */
+  share: (paths: string[], anchor: { x: number; y: number; width: number; height: number }) =>
+    invoke<void>("share", { paths, anchor }),
   /** Apps that can open `path`, default first. */
   openWithApps: (path: string) => invoke<App[]>("open_with_apps", { path }),
   pasteboardWrite: (paths: string[]) => invoke<boolean>("pasteboard_write", { paths }),

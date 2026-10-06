@@ -161,7 +161,13 @@ export const commands: Command[] = [
     title: "Share…",
     group: "File",
     enabled: hasSelection,
-    run: () => attempt(() => api.share(selected())),
+    run: () => {
+      // Anchor to the item on screen (Finder does), else the middle of the window.
+      const paths = selected();
+      const el = document.querySelector(`[data-path="${CSS.escape(paths.at(-1)!)}"]`);
+      const r = el?.getBoundingClientRect() ?? new DOMRect(innerWidth / 2, innerHeight / 3, 1, 1);
+      return attempt(() => api.share(paths, { x: r.x, y: r.y, width: r.width, height: r.height }));
+    },
   },
   {
     id: "file.trash",

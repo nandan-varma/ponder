@@ -140,13 +140,13 @@ fn quick_look(app: AppHandle, paths: Vec<String>, index: usize, action: String) 
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
-fn share(app: AppHandle, paths: Vec<String>) -> Result<()> {
+fn share(app: AppHandle, paths: Vec<String>, anchor: macos::Anchor) -> Result<()> {
     let window = app.get_webview_window("main").ok_or_else(|| Error::Msg("no main window".into()))?;
     let ptr = window.ns_window().map_err(|e| Error::Msg(e.to_string()))? as usize;
     on_main(&app, move |_| {
         // SAFETY: the live NSWindow of the main webview, used on the main thread.
         let ns_window = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
-        macos::share(ns_window, &paths);
+        macos::share(ns_window, &paths, anchor);
     })
 }
 

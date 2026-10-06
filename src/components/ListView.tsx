@@ -135,6 +135,7 @@ const Row = memo(function Row({
   const [stem, ext] = splitName(entry.name, folder);
   return (
     <div
+      data-path={entry.path}
       data-drop={folder ? entry.path : undefined}
       onMouseDown={(e) => itemMouseDown(e, entry)}
       onContextMenu={(e) => itemContextMenu(e, entry)}

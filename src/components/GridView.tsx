@@ -101,6 +101,7 @@ const Tile = memo(function Tile({
   const folder = isDir(entry);
   return (
     <div
+      data-path={entry.path}
       data-drop={folder ? entry.path : undefined}
       onMouseDown={(e) => itemMouseDown(e, entry)}
       onContextMenu={(e) => itemContextMenu(e, entry)}
