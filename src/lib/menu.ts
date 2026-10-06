@@ -13,7 +13,7 @@ import {
 } from "@tauri-apps/api/menu";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { api, iconUrl } from "./api";
-import { command, commands, runFromMenu, type Command } from "./commands";
+import { command, commands, run, runFromMenu, type Command } from "./commands";
 import { isEditable } from "./keyboard";
 import { useListing } from "./listing";
 import { useStore } from "./store";
@@ -42,7 +42,7 @@ function item(id: string, title?: string): Item {
     text: title ?? c.title,
     accelerator: accelerator(c.shortcut),
     enabled: c.enabled?.() ?? true,
-    action: () => void c.run(),
+    action: () => run(id),
   };
 }
 

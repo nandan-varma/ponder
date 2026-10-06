@@ -49,13 +49,16 @@ async function paste(move: boolean) {
   if (!created) return;
   if (shouldMove) st().set({ cut: null });
   await reload();
-  st().select(created);
+  // Navigated away meanwhile: don't select paths that aren't listed.
+  if (cwd() === dest) st().select(created);
 }
 
 async function create(kind: "dir" | "file") {
-  const path = await attempt(() => (kind === "dir" ? api.createDir(cwd()) : api.createFile(cwd())));
+  const dest = cwd();
+  const path = await attempt(() => (kind === "dir" ? api.createDir(dest) : api.createFile(dest)));
   if (!path) return;
   await reload();
+  if (cwd() !== dest) return;
   st().select([path]);
   st().set({ renaming: path });
 }
@@ -252,14 +255,17 @@ export const commands: Command[] = [
 ];
 
 export const command = (id: string) => commands.find((c) => c.id === id)!;
-export const run = (id: string) => void command(id).run();
+/** Runs a command, surfacing any thrown or rejected error as a toast. */
+export const run = (id: string) => exec(command(id));
+const exec = (c: Command) =>
+  void (async () => c.run())().catch((e: unknown) => toast(String(e), "error"));
 
 let lastKey = { id: "", at: 0 };
 
 /** Runs a command for a keystroke. Shortcuts are owned by the keydown handler. */
 export function runFromKey(c: Command) {
   lastKey = { id: c.id, at: performance.now() };
-  if (c.enabled?.() !== false) void c.run();
+  if (c.enabled?.() !== false) exec(c);
 }
 
 /**
@@ -269,7 +275,7 @@ export function runFromKey(c: Command) {
 export function runFromMenu(id: string) {
   if (lastKey.id === id && performance.now() - lastKey.at < 300) return;
   const c = command(id);
-  if (c.enabled?.() !== false) void c.run();
+  if (c.enabled?.() !== false) exec(c);
 }
 
 let lookVisible = false;
