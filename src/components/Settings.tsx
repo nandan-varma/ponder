@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { Eye, FolderOpen, LifeBuoy, PanelLeft, RotateCcw, Settings2, TerminalSquare, X } from "lucide-react";
 import { useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { COLUMNS, COLUMN_IDS, DEFAULT_COLUMNS, toggleColumn } from "../lib/columns";
 import type { SortKey } from "../lib/format";
 import { basename } from "../lib/path";
@@ -15,7 +16,10 @@ const EDITORS = ["Visual Studio Code", "Cursor", "Zed"];
 /** Full content page, selected from the app sidebar. */
 export function Settings() {
   const close = () => useStore.getState().set({ settingsOpen: false });
-  const s = useStore();
+  // Only the fields shown here: selection, listing and drag updates must not re-render the page.
+  const s = useStore(useShallow(({ appearance, blur, tint, defaultView, showHidden, foldersFirst, previewOpen, previewWidth, sort, columns, editor, shell, terminalFontSize, sidebarWidth, hiddenSections, hiddenPlaces, set }) => ({
+    appearance, blur, tint, defaultView, showHidden, foldersFirst, previewOpen, previewWidth, sort, columns, editor, shell, terminalFontSize, sidebarWidth, hiddenSections, hiddenPlaces, set,
+  })));
   const [section, setSection] = useState<"appearance" | "files" | "sidebar" | "tools" | "access">("appearance");
   const custom = !EDITORS.includes(s.editor);
   const toggleIn = <T,>(list: T[], v: T, on: boolean) => (on ? list.filter((x) => x !== v) : [...list, v]);
