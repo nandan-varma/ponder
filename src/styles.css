@@ -19,7 +19,7 @@
   --text-body--line-height: 1.4;
   --text-sm: calc(14px * var(--ui-scale, 1));
   --text-title: calc(15px * var(--ui-scale, 1));
-  --text-title--line-height: 1.35;
+  --text-title--line-height: 1.4;
   --text-xl: calc(20px * var(--ui-scale, 1));
   --text-2xl: calc(24px * var(--ui-scale, 1));
   --text-5xl: calc(48px * var(--ui-scale, 1));
