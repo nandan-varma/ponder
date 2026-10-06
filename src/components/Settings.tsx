@@ -1,14 +1,14 @@
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import clsx from "clsx";
-import { Eye, FileCog, FolderOpen, LifeBuoy, PanelLeft, RotateCcw, Search, TerminalSquare } from "lucide-react";
-import { useState } from "react";
+import { Download, Eye, FileCode, FileCog, FileText, Folder, House, Monitor, FolderOpen, LifeBuoy, PanelLeft, RotateCcw, Search, TerminalSquare } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { openPrivacySettings } from "../lib/api";
 import { COLUMNS, COLUMN_IDS, toggleColumn } from "../lib/columns";
 import type { SortKey } from "../lib/format";
 import { basename, tildify } from "../lib/path";
 import { settingsPath } from "../lib/settingsFile";
-import { BLUR, FONT_SIZE, SETTINGS_KEYS, SURFACE_SAT, TINT, useStore, type SectionId } from "../lib/store";
+import { BLUR, FONT_SIZE, rowHeight, SETTINGS_KEYS, type Density, SURFACE_SAT, TINT, useStore, type SectionId } from "../lib/store";
 import { revealLog } from "../lib/log";
 import { attempt } from "../lib/toast";
 import { SECTIONS } from "./Sidebar";
@@ -96,9 +96,12 @@ const useSettings = () =>
 
 function Appearance() {
   const s = useSettings();
+  // The text size being edited, before Apply.
+  const [textSize, setTextSize] = useState(s.fontSize);
   return (
     <>
       <Title title="Appearance" description="How Ponder looks on your desktop." />
+      <Sample fontSize={textSize} density={s.density} />
       <Group title="Theme" keys={["appearance", "surfaceHue", "surfaceSat", "accentHue"]}>
         <Row label="Mode">
           <Segmented label="Mode" value={s.appearance} options={{ system: "System", light: "Light", dark: "Dark" }} onChange={(appearance) => s.set({ appearance })} />
@@ -129,7 +132,7 @@ function Appearance() {
       </Group>
       <Group title="Text and spacing" keys={["fontSize", "density"]}>
         <Row label="Text size" hint="Relays out the whole window, so it applies on Apply.">
-          <Stepper value={s.fontSize} min={FONT_SIZE.min} max={FONT_SIZE.max} step={0.25} unit="px" onApply={(fontSize) => s.set({ fontSize })} />
+          <Stepper value={s.fontSize} min={FONT_SIZE.min} max={FONT_SIZE.max} step={0.25} unit="px" onApply={(fontSize) => s.set({ fontSize })} onDraft={setTextSize} />
         </Row>
         <Row label="Density">
           <Segmented label="Density" value={s.density} options={{ compact: "Compact", comfortable: "Comfortable" }} onChange={(density) => s.set({ density })} />
@@ -323,6 +326,51 @@ function Help() {
 
 const field = "h-7 w-48 rounded-md border border-stroke bg-hover px-2 text-xs text-fg outline-none focus-visible:border-accent/70";
 
+const SAMPLE_PLACES = [["Home", House], ["Desktop", Monitor], ["Downloads", Download]] as const;
+const SAMPLE_FILES: [name: string, icon: typeof Folder, meta: string, git?: [string, string]][] = [
+  ["src", Folder, "—"],
+  ["README.md", FileText, "4 KB", ["M", "text-git-m"]],
+  ["package.json", FileCode, "2 KB"],
+  ["notes.txt", FileText, "1 KB", ["A", "text-git-a"]],
+];
+
+/**
+ * A miniature window in the live theme, tone, tint and density, at the text
+ * size being edited, so a change can be judged before it's applied. Sizes are
+ * computed here: the type tokens follow the applied size, not the draft.
+ */
+function Sample({ fontSize, density }: { fontSize: number; density: Density }) {
+  const px = (n: number) => `${(n * fontSize) / 13}px`;
+  const row = rowHeight(density, fontSize);
+  return (
+    <div aria-hidden className="sticky top-0 z-10 -mx-2 px-2 pt-5 pb-1 backdrop-blur-xl">
+      <div className="flex h-44 overflow-hidden rounded-xl border border-stroke bg-chrome shadow-card">
+        <div className="flex w-36 shrink-0 flex-col gap-0.5 p-2" style={{ fontSize: px(13) }}>
+          {SAMPLE_PLACES.map(([name, Icon], i) => (
+            <div key={name} className={clsx("flex items-center gap-2 rounded-lg border px-2", i === 0 ? "glass-sidebar-active" : "border-transparent text-muted")} style={{ height: row + 4 }}>
+              <Icon size={14} className="shrink-0" /> <span className="truncate">{name}</span>
+            </div>
+          ))}
+        </div>
+        <div className="my-1.5 mr-1.5 min-w-0 flex-1 overflow-hidden rounded-lg border border-stroke bg-card">
+          <div className="flex items-center justify-between glass-divider-bottom px-3 py-1.5 text-muted" style={{ fontSize: px(11) }}>
+            <span>Name</span>
+            <span>Size</span>
+          </div>
+          {SAMPLE_FILES.map(([name, Icon, meta, git], i) => (
+            <div key={name} className={clsx("mx-1 flex items-center gap-2 rounded-md border px-2", i === 2 ? "glass-file-selected" : "border-transparent")} style={{ height: row, fontSize: px(13) }}>
+              <Icon size={15} className={clsx("shrink-0", i === 0 ? "text-accent" : "text-muted")} />
+              <span className="min-w-0 flex-1 truncate">{name}</span>
+              {git && <span className={clsx("font-mono font-semibold", git[1])} style={{ fontSize: px(10) }}>{git[0]}</span>}
+              <span className="w-10 text-right text-muted tabular-nums" style={{ fontSize: px(12) }}>{meta}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Title({ title, description }: { title: string; description: string }) {
   return (
     <header className="pt-7 pb-1">
@@ -477,7 +525,7 @@ function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean
 }
 
 /** − value + with an Apply button: the edit is staged, so the layout only changes when asked. */
-function Stepper({ value, min, max, step: by, unit, onApply }: { value: number; min: number; max: number; step: number; unit: string; onApply: (v: number) => void }) {
+function Stepper({ value, min, max, step: by, unit, onApply, onDraft }: { value: number; min: number; max: number; step: number; unit: string; onApply: (v: number) => void; onDraft?: (v: number) => void }) {
   const [draft, setDraft] = useState(String(value));
   // An outside change (reset, settings file) replaces the draft.
   const [seen, setSeen] = useState(value);
@@ -488,6 +536,8 @@ function Stepper({ value, min, max, step: by, unit, onApply }: { value: number; 
   const parsed = Number(draft);
   const valid = draft.trim() !== "" && Number.isInteger(parsed / by) && parsed >= min && parsed <= max;
   const pending = valid && parsed !== value;
+  const shown = valid ? parsed : value;
+  useEffect(() => onDraft?.(shown), [onDraft, shown]);
   const step = (d: number) => setDraft(String(Math.min(max, Math.max(min, (valid ? parsed : value) + d * by))));
   const apply = () => valid && onApply(parsed);
   const btn = "flex size-7 items-center justify-center rounded-md border border-stroke bg-hover text-body hover:bg-raised disabled:opacity-40";
