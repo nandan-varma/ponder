@@ -13,11 +13,12 @@ import {
 } from "@tauri-apps/api/menu";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { api, iconUrl, type Tag } from "./api";
+import { describe, log } from "./log";
 import { command, commands, run, runFromMenu, toggleTag, type Command } from "./commands";
 import { blockedInSettings, isEditable, modalOpen } from "./keyboard";
 import { useListing } from "./listing";
 import { useStore } from "./store";
-import { attempt } from "./toast";
+import { attempt, toast } from "./toast";
 import { useJournal } from "./undo";
 
 const ACCEL: Record<string, string> = { mod: "Cmd", alt: "Alt", shift: "Shift", ctrl: "Ctrl", up: "Up", down: "Down", backspace: "Backspace", space: "Space", enter: "Enter" };
@@ -119,14 +120,20 @@ function gitItems(): Item[] {
 }
 
 /** Shows a native context menu. Use this for every popup — see `materialize`. */
+/** Never rejects: callers fire it from event handlers, so a failure is logged and shown here. */
 export async function popupMenu(items: Item[]) {
-  // Release the previous popup now rather than right after popup(): its click
-  // is dispatched asynchronously and needs the items alive until then.
-  const previous = popupResources.splice(0);
-  await Promise.all(previous.map((r) => r.close()));
-  const menu = await Menu.new({ items: await materialize(items) });
-  popupResources.push(menu);
-  await menu.popup();
+  try {
+    // Release the previous popup now rather than right after popup(): its click
+    // is dispatched asynchronously and needs the items alive until then.
+    const previous = popupResources.splice(0);
+    await Promise.all(previous.map((r) => r.close()));
+    const menu = await Menu.new({ items: await materialize(items) });
+    popupResources.push(menu);
+    await menu.popup();
+  } catch (e) {
+    log.error("context menu", e);
+    toast(`Couldn’t open the menu: ${describe(e)}`, "error");
+  }
 }
 
 type Resource = { close(): Promise<void> };
@@ -146,7 +153,12 @@ async function materialize(items: Item[]): Promise<(MenuItem | CheckMenuItem | S
           : "items" in o
             ? await Submenu.new({ ...o, items: await materialize(o.items as Item[]) })
             : "icon" in o && o.icon
-              ? await IconMenuItem.new(o as IconMenuItemOptions)
+              ? // A bad icon costs the icon, not the menu.
+                await IconMenuItem.new(o as IconMenuItemOptions).catch((e: unknown) => {
+                  log.warn(`menu icon for ${o.text}`, e);
+                  const { icon: _, ...plain } = o as IconMenuItemOptions;
+                  return MenuItem.new(plain);
+                })
               : "checked" in o
                 ? await CheckMenuItem.new(o as CheckMenuItemOptions)
                 : await MenuItem.new(o as MenuItemOptions);

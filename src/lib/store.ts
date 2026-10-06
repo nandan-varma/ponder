@@ -261,7 +261,7 @@ export function sanitize(raw: unknown, d: State): Partial<State> {
     appearance: oneOf(out.appearance, ["system", "light", "dark"] as const, d.appearance),
     defaultView: oneOf(out.defaultView, ["list", "grid"] as const, d.defaultView),
     density: oneOf(out.density, ["compact", "comfortable"] as const, d.density),
-    fontSize: Math.round(clamp(out.fontSize, FONT_SIZE, d.fontSize)),
+    fontSize: Math.round(clamp(out.fontSize, FONT_SIZE, d.fontSize) * 4) / 4,
     recentSearches: strings(out.recentSearches ?? d.recentSearches),
     pinned: strings(out.pinned ?? d.pinned),
     hiddenPlaces: strings(out.hiddenPlaces ?? d.hiddenPlaces),

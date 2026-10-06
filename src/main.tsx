@@ -2,21 +2,26 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { Crash } from "./components/Crash";
-import { describe, log } from "./lib/log";
+import { describe } from "./lib/log";
 import { toast } from "./lib/toast";
 import "./styles.css";
 
-// Errors outside rendering (handlers, timers, promises) don't unmount the UI: log them and say so.
-window.addEventListener("error", (e) => {
-  log.error("uncaught", e.error ?? e.message);
-  toast(`Something went wrong: ${describe(e.error ?? e.message)}`, "error");
-});
-window.addEventListener("unhandledrejection", (e) => {
-  log.error("unhandled rejection", e.reason);
-  toast(`Something went wrong: ${describe(e.reason)}`, "error");
-});
+declare global {
+  /** From `public/guard.js`: the plain-DOM crash screen, for when React itself can't render. */
+  interface Window {
+    __ponderFatal?: (error: unknown, detail?: string) => void;
+  }
+}
 
-createRoot(document.getElementById("root")!).render(
+// `guard.js` logs every uncaught error. Ones outside rendering (handlers, timers,
+// promises) leave the UI standing, so they only need saying.
+window.addEventListener("error", (e) => /ResizeObserver loop/.test(e.message) || toast(`Something went wrong: ${describe(e.error ?? e.message)}`, "error"));
+window.addEventListener("unhandledrejection", (e) => toast(`Something went wrong: ${describe(e.reason)}`, "error"));
+
+createRoot(document.getElementById("root")!, {
+  // Only reached when <Crash> itself fails; React then unmounts everything.
+  onUncaughtError: (error, info) => window.__ponderFatal?.(error, info.componentStack),
+}).render(
   <StrictMode>
     <Crash>
       <App />

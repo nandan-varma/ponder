@@ -163,7 +163,7 @@ test("sanitize defaults density and text size for older storage and bounds bad v
   const d = useStore.getState();
   expect(sanitize({}, d)).toMatchObject({ density: "comfortable", fontSize: 13 });
   expect(sanitize({ density: "tiny", fontSize: 99 }, d)).toMatchObject({ density: "comfortable", fontSize: FONT_SIZE.max });
-  expect(sanitize({ density: "compact", fontSize: 11.6 }, d)).toMatchObject({ density: "compact", fontSize: 12 });
+  expect(sanitize({ density: "compact", fontSize: 11.6 }, d)).toMatchObject({ density: "compact", fontSize: 11.5 });
 });
 
 test("row height follows density and scales with text size", () => {

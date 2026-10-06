@@ -128,8 +128,8 @@ function Appearance() {
         </Row>
       </Group>
       <Group title="Text and spacing" keys={["fontSize", "density"]}>
-        <Row label="Text size" control>
-          <Range value={s.fontSize} def={DEFAULTS.fontSize} min={FONT_SIZE.min} max={FONT_SIZE.max} step={1} onChange={(fontSize) => s.set({ fontSize })} format={(v) => `${v}px`} />
+        <Row label="Text size" hint="Relays out the whole window, so it applies on Apply.">
+          <Stepper value={s.fontSize} min={FONT_SIZE.min} max={FONT_SIZE.max} step={0.25} unit="px" onApply={(fontSize) => s.set({ fontSize })} />
         </Row>
         <Row label="Density">
           <Segmented label="Density" value={s.density} options={{ compact: "Compact", comfortable: "Comfortable" }} onChange={(density) => s.set({ density })} />
@@ -472,6 +472,48 @@ function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean
       />
       <span aria-hidden="true" className="h-6 w-10 rounded-full border border-stroke bg-raised shadow-inner transition-colors duration-150 peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-card" />
       <span aria-hidden="true" className="pointer-events-none absolute top-1 left-1 size-4 rounded-full bg-on-accent shadow-sm transition-transform duration-150 peer-checked:translate-x-4" />
+    </span>
+  );
+}
+
+/** − value + with an Apply button: the edit is staged, so the layout only changes when asked. */
+function Stepper({ value, min, max, step: by, unit, onApply }: { value: number; min: number; max: number; step: number; unit: string; onApply: (v: number) => void }) {
+  const [draft, setDraft] = useState(String(value));
+  // An outside change (reset, settings file) replaces the draft.
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    setDraft(String(value));
+  }
+  const parsed = Number(draft);
+  const valid = draft.trim() !== "" && Number.isInteger(parsed / by) && parsed >= min && parsed <= max;
+  const pending = valid && parsed !== value;
+  const step = (d: number) => setDraft(String(Math.min(max, Math.max(min, (valid ? parsed : value) + d * by))));
+  const apply = () => valid && onApply(parsed);
+  const btn = "flex size-7 items-center justify-center rounded-md border border-stroke bg-hover text-body hover:bg-raised disabled:opacity-40";
+  return (
+    <span className="flex shrink-0 items-center gap-1.5">
+      <button type="button" aria-label="Smaller" className={btn} disabled={valid && parsed <= min} onClick={() => step(-1)}>−</button>
+      <span className="relative">
+        <input
+          value={draft}
+          inputMode="decimal"
+          aria-label={`Size, ${min} to ${max} ${unit} in steps of ${by}`}
+          aria-invalid={!valid}
+          onChange={(e) => setDraft(e.target.value.replace(/[^0-9.]/g, ""))}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") apply();
+            else if (e.key === "Escape") setDraft(String(value));
+            else if (e.key === "ArrowUp" || e.key === "ArrowDown") (e.preventDefault(), step(e.key === "ArrowUp" ? 1 : -1));
+            else return;
+            e.stopPropagation();
+          }}
+          className={clsx("h-7 w-16 rounded-md border border-stroke bg-hover pr-6 pl-2 text-right text-xs text-fg tabular-nums outline-none focus-visible:border-accent/70", !valid && "border-danger text-danger")}
+        />
+        <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-2xs text-muted">{unit}</span>
+      </span>
+      <button type="button" aria-label="Larger" className={btn} disabled={valid && parsed >= max} onClick={() => step(1)}>+</button>
+      <Button primary={pending} disabled={!pending} onClick={apply}>Apply</Button>
     </span>
   );
 }
