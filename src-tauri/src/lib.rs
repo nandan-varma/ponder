@@ -3,6 +3,7 @@ mod fs;
 mod git;
 #[cfg(target_os = "macos")]
 mod macos;
+mod preview;
 mod rank;
 mod search;
 mod watch;
@@ -93,6 +94,16 @@ async fn move_items(paths: Vec<String>, dest: String) -> Result<Vec<String>> {
 #[tauri::command]
 async fn read_text(path: String, max: usize) -> Result<Option<fs::TextPreview>> {
     blocking(move || fs::read_text(Path::new(&path), max)).await
+}
+
+#[tauri::command]
+async fn read_bytes(path: String, max: usize) -> Result<Vec<u8>> {
+    blocking(move || preview::read_bytes(Path::new(&path), max)).await
+}
+
+#[tauri::command]
+async fn list_archive(path: String) -> Result<preview::ArchiveListing> {
+    blocking(move || preview::list_archive(Path::new(&path))).await
 }
 
 #[tauri::command]
@@ -286,6 +297,8 @@ pub fn run() {
             copy,
             move_items,
             read_text,
+            read_bytes,
+            list_archive,
             git_info,
             search,
             watch,
