@@ -164,7 +164,7 @@ export function SearchField() {
       {focused && (q || filtered) && (
         <div
           onMouseDown={(e) => e.preventDefault()}
-          className="absolute top-full right-0 z-40 mt-1.5 flex max-h-[60vh] w-[min(560px,80vw)] flex-col overflow-hidden rounded-xl border border-stroke bg-popover shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-2xl [animation:rise_160ms_var(--ease-out)]"
+          className="absolute top-full right-0 z-40 mt-1.5 flex max-h-[60vh] w-[min(560px,80vw)] flex-col overflow-hidden rounded-xl border border-stroke bg-popover shadow-float backdrop-blur-2xl [animation:rise_160ms_var(--ease-out)]"
         >
           <div className="flex h-8 shrink-0 items-center gap-2 border-b border-stroke px-3 text-caption text-faint">
             <span className={clsx(active === -1 && "text-muted")}>

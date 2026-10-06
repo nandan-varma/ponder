@@ -50,6 +50,10 @@
   --color-git-u: #d2a8ff;
   --color-git-q: #8b949e;
 
+  /* Floating layers (popovers, toasts, drag ghost) and the content card. */
+  --shadow-float: 0 16px 40px -12px rgb(0 0 0 / 0.5);
+  --shadow-card: 0 8px 30px -12px rgb(0 0 0 / 0.5);
+
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
