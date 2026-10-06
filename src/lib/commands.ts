@@ -41,7 +41,19 @@ export function open(entry: Pick<Entry, "path" | "targetKind" | "name">) {
   return attempt(() => openPath(entry.path));
 }
 
-const openIn = (app: string) => () => attempt(() => openPath(selected()[0] ?? cwd(), app));
+/**
+ * Opens every selected file. One folder navigates; several open in new tabs
+ * (navigating through each in turn would only leave a trail in Back).
+ */
+export function openSelection() {
+  const entries = selectedEntries();
+  const folders = entries.filter((e) => isDir(e) && !e.name.endsWith(".app"));
+  entries.filter((e) => !folders.includes(e)).forEach((e) => void open(e));
+  if (folders.length === 1) st().navigate(folders[0]!.path);
+  else folders.forEach((e) => st().newTab(e.path));
+}
+
+const openIn =(app: string) => () => attempt(() => openPath(selected()[0] ?? cwd(), app));
 
 async function paste(move: boolean) {
   const sources = await api.pasteboardRead();
@@ -172,7 +184,7 @@ export const commands: Command[] = [
     shortcut: "enter",
     alt: ["mod+down", "mod+o"],
     enabled: hasSelection,
-    run: () => selectedEntries().forEach((e) => void open(e)),
+    run: openSelection,
   },
   {
     id: "file.openInNewTab",
