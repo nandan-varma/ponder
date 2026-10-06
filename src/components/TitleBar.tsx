@@ -2,6 +2,7 @@ import { closestCenter, DndContext, PointerSensor, useSensor, useSensors, type D
 import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dnd-kit/sortable";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import clsx from "clsx";
+import { useEffect, useRef } from "react";
 import { PanelRight, Plus, SquareTerminal, X } from "lucide-react";
 import { useDropTarget } from "../lib/dnd";
 import { popupMenu, type Item } from "../lib/menu";
@@ -22,7 +23,11 @@ export function TitleBar() {
   // A small activation distance keeps plain clicks as clicks.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (over && active.id !== over.id) moveTab(String(active.id), tabs.findIndex((t) => t.id === over.id));
+    if (over && active.id !== over.id)
+      moveTab(
+        String(active.id),
+        tabs.findIndex((t) => t.id === over.id),
+      );
   };
 
   return (
@@ -31,13 +36,23 @@ export function TitleBar() {
       <div data-tauri-drag-region style={{ width: sidebarWidth }} className="shrink-0" />
 
       <div data-tauri-drag-region role="tablist" className="flex min-w-0 flex-1 items-center gap-1">
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-          <SortableContext items={tabs.map((t) => t.id)} strategy={horizontalListSortingStrategy}>
-            {tabs.map((t) => (
-              <TabItem key={t.id} tab={t} active={t.id === activeId} closable={tabs.length > 1} label={t.path === home ? "Home" : basename(t.path)} dropping={dropTarget === t.path} />
-            ))}
-          </SortableContext>
-        </DndContext>
+        {/* Tabs shrink to a readable minimum, then scroll. */}
+        <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+            <SortableContext items={tabs.map((t) => t.id)} strategy={horizontalListSortingStrategy}>
+              {tabs.map((t) => (
+                <TabItem
+                  key={t.id}
+                  tab={t}
+                  active={t.id === activeId}
+                  closable={tabs.length > 1}
+                  label={t.path === home ? "Home" : basename(t.path)}
+                  dropping={dropTarget === t.path}
+                />
+              ))}
+            </SortableContext>
+          </DndContext>
+        </div>
         <IconButton label="New tab" shortcut="mod+t" onClick={() => newTab()} className="size-6">
           <Plus size={14} />
         </IconButton>
@@ -57,9 +72,16 @@ export function TitleBar() {
 function TabItem({ tab: t, active, closable, label, dropping }: { tab: Tab; active: boolean; closable: boolean; label: string; dropping: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: t.id });
   const { selectTab, closeTab } = useStore.getState();
+  const el = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (active) el.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
   return (
     <div
-      ref={setNodeRef}
+      ref={(node) => {
+        setNodeRef(node);
+        el.current = node;
+      }}
       {...attributes}
       {...listeners}
       role="tab"
@@ -67,14 +89,17 @@ function TabItem({ tab: t, active, closable, label, dropping }: { tab: Tab; acti
       title={t.path}
       // Files dragged onto a tab move into its folder.
       data-drop={t.path}
-      style={{ transform: transform ? `translate3d(${transform.x}px, 0, 0)` : undefined, transition }}
+      style={{
+        transform: transform ? `translate3d(${transform.x}px, 0, 0)` : undefined,
+        transition,
+      }}
       onMouseDown={(e) => (e.button === 1 ? closeTab(t.id) : e.button === 0 && selectTab(t.id))}
       onContextMenu={(e) => {
         e.preventDefault();
         void tabMenu(t.id);
       }}
       className={clsx(
-        "group relative flex h-7 max-w-48 min-w-0 flex-1 items-center rounded-lg pr-6 pl-3 text-xs transition-colors duration-150",
+        "group relative flex h-7 min-w-21 flex-[0_1_12rem] items-center rounded-lg pr-6 pl-3 text-xs transition-colors duration-150",
         active ? "bg-raised text-fg" : "text-muted hover:bg-hover hover:text-fg",
         dropping && "bg-accent-soft text-fg ring-1 ring-accent/60",
         isDragging && "z-10 shadow-lg",
@@ -107,13 +132,33 @@ async function tabMenu(id: string) {
   await popupMenu([
     { text: "New Tab", action: () => st.newTab(tab.path) },
     { text: "Duplicate Tab", action: () => st.duplicateTab(id) },
-    { text: st.pinned.includes(tab.path) ? "Unpin Folder" : "Pin Folder", action: () => st.togglePin(tab.path) },
+    {
+      text: st.pinned.includes(tab.path) ? "Unpin Folder" : "Pin Folder",
+      action: () => st.togglePin(tab.path),
+    },
     { text: "Copy Path", action: () => void writeText(tab.path) },
     sep,
-    { text: "Close Tab", enabled: st.tabs.length > 1, action: () => st.closeTab(id) },
-    { text: "Close Other Tabs", enabled: st.tabs.length > 1, action: () => st.closeOtherTabs(id) },
-    { text: "Close Tabs to the Right", enabled: i < st.tabs.length - 1, action: () => st.closeOtherTabs(id, true) },
+    {
+      text: "Close Tab",
+      enabled: st.tabs.length > 1,
+      action: () => st.closeTab(id),
+    },
+    {
+      text: "Close Other Tabs",
+      enabled: st.tabs.length > 1,
+      action: () => st.closeOtherTabs(id),
+    },
+    {
+      text: "Close Tabs to the Right",
+      enabled: i < st.tabs.length - 1,
+      action: () => st.closeOtherTabs(id, true),
+    },
     sep,
-    { text: "Reopen Closed Tab", accelerator: "Cmd+Shift+T", enabled: st.closedTabs.length > 0, action: () => st.reopenTab() },
+    {
+      text: "Reopen Closed Tab",
+      accelerator: "Cmd+Shift+T",
+      enabled: st.closedTabs.length > 0,
+      action: () => st.reopenTab(),
+    },
   ]);
 }
