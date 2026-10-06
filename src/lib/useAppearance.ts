@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "./api";
-import { useStore } from "./store";
+import { rowHeight, useStore } from "./store";
 
 /** Applies appearance settings to the window and CSS. */
 export function useAppearance() {
@@ -10,5 +10,12 @@ export function useAppearance() {
   const tint = useStore((s) => s.tint);
   useEffect(() => void getCurrentWindow().setTheme(appearance === "system" ? null : appearance), [appearance]);
   useEffect(() => void api.setGlassBlur(blur).catch(() => {}), [blur]);
+  const density = useStore((s) => s.density);
+  const fontSize = useStore((s) => s.fontSize);
   useEffect(() => document.documentElement.style.setProperty("--tint", String(tint)), [tint]);
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty("--ui-scale", String(fontSize / 13));
+    root.setProperty("--row-h", `${rowHeight(density, fontSize)}px`);
+  }, [density, fontSize]);
 }

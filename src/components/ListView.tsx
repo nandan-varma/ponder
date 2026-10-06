@@ -11,12 +11,10 @@ import { useListing } from "../lib/listing";
 import { popupMenu } from "../lib/menu";
 import { extname } from "../lib/path";
 import { backgroundContextMenu, backgroundMouseDown, itemContextMenu, itemMouseDown } from "../lib/pointer";
-import { useStore } from "../lib/store";
+import { rowHeight, useStore } from "../lib/store";
 import { FileIcon } from "./FileIcon";
 import { GitBadge } from "./GitBadge";
 import { RenameInput } from "./RenameInput";
-
-const ROW = 28;
 
 export function ListView({ dropTarget }: { dropTarget: string | null }) {
   const entries = useListing((s) => s.entries);
@@ -27,17 +25,20 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
   const cols = useStore((s) => s.columns);
   const widths = useStore((s) => s.columnWidths);
   const template = useMemo(() => gridTemplate(cols, widths), [cols, widths]);
+  const row = useStore((s) => rowHeight(s.density, s.fontSize));
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
 
   const virtual = useVirtualizer({
     count: entries.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW,
+    estimateSize: () => row,
     overscan: 12,
     paddingStart: 4,
     paddingEnd: 12,
   });
+  // Cached row offsets were measured at the old height.
+  useEffect(() => virtual.measure(), [row, virtual]);
 
   // Keep the cursor visible as the keyboard moves it.
   const cursor = selection.at(-1);
@@ -316,7 +317,7 @@ const Row = memo(function Row({
       data-drop={folder ? entry.path : undefined}
       onMouseDown={(e) => itemMouseDown(e, entry)}
       onContextMenu={(e) => itemContextMenu(e, entry)}
-      style={{ transform: `translateY(${top}px)`, height: ROW, gridTemplateColumns: template }}
+      style={{ transform: `translateY(${top}px)`, height: "var(--row-h)", gridTemplateColumns: template }}
       className={clsx(
         "absolute inset-x-1.5 grid items-center rounded-lg px-0.5",
         selected ? "glass-file-selected" : "border border-transparent hover:bg-hover",

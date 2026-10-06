@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { coalescedStorage, PREVIEW_WIDTH, resizedWidth, sanitize, SIDEBAR_WIDTH, useStore } from "./store";
+import { coalescedStorage, FONT_SIZE, PREVIEW_WIDTH, rowHeight, resizedWidth, sanitize, SIDEBAR_WIDTH, useStore } from "./store";
 
 afterEach(() => vi.useRealTimers());
 
@@ -157,4 +157,17 @@ test("dragging a clamped pane keeps the stored preference unless shrunk", () => 
   expect(resizedWidth(400, 300, 20, PREVIEW_WIDTH)).toBe(400);
   expect(resizedWidth(400, 300, -20, PREVIEW_WIDTH)).toBe(280);
   expect(resizedWidth(300, 300, 50, PREVIEW_WIDTH)).toBe(350);
+});
+
+test("sanitize defaults density and text size for older storage and bounds bad values", () => {
+  const d = useStore.getState();
+  expect(sanitize({}, d)).toMatchObject({ density: "comfortable", fontSize: 13 });
+  expect(sanitize({ density: "tiny", fontSize: 99 }, d)).toMatchObject({ density: "comfortable", fontSize: FONT_SIZE.max });
+  expect(sanitize({ density: "compact", fontSize: 11.6 }, d)).toMatchObject({ density: "compact", fontSize: 12 });
+});
+
+test("row height follows density and scales with text size", () => {
+  expect(rowHeight("comfortable", 13)).toBe(28);
+  expect(rowHeight("compact", 13)).toBe(24);
+  expect(rowHeight("compact", 16)).toBe(30);
 });
