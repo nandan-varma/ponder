@@ -3,6 +3,7 @@ mod fs;
 mod git;
 #[cfg(target_os = "macos")]
 mod macos;
+mod rank;
 mod search;
 mod watch;
 
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use tauri::http::{Response, StatusCode};
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use error::{Error, Result};
@@ -98,10 +100,21 @@ async fn git_info(dir: String) -> Result<Option<git::GitInfo>> {
     blocking(move || git::info(Path::new(&dir))).await
 }
 
+/// Streams ranked name hits, then content hits; a newer search cancels this one.
 #[tauri::command]
-async fn search(app: AppHandle, root: String, query: String, limit: usize) -> Result<Option<Vec<search::Hit>>> {
-    let g = app.state::<search::Generation>().next();
-    blocking(move || Ok(search::fuzzy(Path::new(&root), &query, limit, &app.state::<search::Generation>(), g))).await
+async fn search(
+    app: AppHandle,
+    root: String,
+    query: String,
+    limit: usize,
+    on_event: Channel<search::Event>,
+) -> Result<()> {
+    let g = app.state::<search::Search>().next();
+    blocking(move || {
+        search::run(Path::new(&root), &query, limit, &app.state::<search::Search>(), g, |e| on_event.send(e).is_ok());
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -202,7 +215,7 @@ pub fn run() {
         .plugin(tauri_plugin_pty::init())
         .plugin(tauri_plugin_drag::init())
         .manage(watch::Watchers::default())
-        .manage(search::Generation::default());
+        .manage(search::Search::default());
 
     #[cfg(target_os = "macos")]
     let builder = {

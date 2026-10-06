@@ -1,11 +1,11 @@
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight, GitBranch, LayoutGrid, List, ListFilter, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, GitBranch, LayoutGrid, List } from "lucide-react";
 import { useState } from "react";
-import { run } from "../lib/commands";
 import { useListing } from "../lib/listing";
 import { ancestors, basename, tildify } from "../lib/path";
 import { useActiveTab, useStore } from "../lib/store";
-import { IconButton, Kbd } from "./ui";
+import { SearchField } from "./Search";
+import { IconButton } from "./ui";
 
 /** Navigation, location and view controls for the folder in the card. */
 export function FolderBar() {
@@ -39,7 +39,7 @@ export function FolderBar() {
 
       <div className="min-w-2 flex-1" />
 
-      <Filter />
+      <SearchField />
 
       <div className="flex shrink-0 items-center rounded-lg bg-hover p-0.5">
         {(
@@ -64,55 +64,7 @@ export function FolderBar() {
         ))}
       </div>
 
-      <IconButton label="Find files" shortcut="mod+p" onClick={() => run("go.files")}>
-        <Search size={15} />
-      </IconButton>
     </div>
-  );
-}
-
-function Filter() {
-  const filter = useStore((s) => s.filter);
-  const set = useStore((s) => s.set);
-  const count = useListing((s) => s.entries.length);
-  return (
-    <label
-      className={clsx(
-        "group flex h-7 shrink items-center gap-1.5 rounded-lg px-2 transition-all duration-200 ease-out",
-        filter ? "w-56 bg-hover ring-1 ring-accent/50" : "w-36 hover:bg-hover focus-within:w-56 focus-within:bg-hover",
-      )}
-    >
-      <ListFilter size={13} className="shrink-0 text-faint" />
-      <input
-        id="folder-filter"
-        value={filter}
-        onChange={(e) => set({ filter: e.target.value })}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === "Escape") {
-            set({ filter: "" });
-            e.currentTarget.blur();
-          }
-          if (e.key === "Enter" || e.key === "ArrowDown") {
-            e.currentTarget.blur();
-            run("edit.selectFirst");
-          }
-        }}
-        placeholder="Filter"
-        spellCheck={false}
-        className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-faint"
-      />
-      {filter ? (
-        <>
-          <span className="shrink-0 text-[11px] text-faint tabular-nums">{count}</span>
-          <button aria-label="Clear filter" onClick={() => set({ filter: "" })} className="text-faint hover:text-fg">
-            <X size={12} />
-          </button>
-        </>
-      ) : (
-        <Kbd shortcut="/" className="opacity-0 transition-opacity group-hover:opacity-100" />
-      )}
-    </label>
   );
 }
 

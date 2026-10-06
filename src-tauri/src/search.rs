@@ -1,85 +1,273 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
+use grep_regex::RegexMatcherBuilder;
+use grep_searcher::{BinaryDetection, SearcherBuilder, sinks::UTF8};
 use ignore::WalkBuilder;
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use serde::Serialize;
 
+use crate::rank;
+
 /// Upper bound on walked entries so a search from `/` stays responsive.
 const MAX_WALK: usize = 300_000;
+/// Partial name results are streamed every this many walked entries on a cold index.
+const CHUNK: usize = 20_000;
+/// Keystrokes within this window reuse the walked index instead of re-walking.
+const INDEX_TTL: Duration = Duration::from_secs(30);
+const SKIP_DIRS: &[&str] = &["node_modules", "target", "__pycache__", "DerivedData", "Pods"];
+const CONTENT_MIN_CHARS: usize = 3;
+const CONTENT_MAX_FILES: usize = 20_000;
+const CONTENT_MAX_SIZE: u64 = 2 * 1024 * 1024;
+const CONTENT_MAX_HITS: usize = 200;
+const HITS_PER_FILE: usize = 3;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Hit {
     pub path: String,
     /// Path relative to the search root; `indices` point into its chars.
     pub rel: String,
     pub is_dir: bool,
-    pub score: u32,
+    pub score: i32,
     pub indices: Vec<u32>,
 }
 
-/// Bumped on every search so stale walks abort as soon as a newer query arrives.
-#[derive(Default)]
-pub struct Generation(AtomicU64);
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct LineHit {
+    pub path: String,
+    pub rel: String,
+    pub line: u64,
+    pub text: String,
+}
 
-impl Generation {
+/// Streamed to the UI: names first (each batch replaces the previous), then content hits (appended).
+#[derive(Debug, Serialize, Clone)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Event {
+    Names { hits: Vec<Hit>, done: bool },
+    Content { hits: Vec<LineHit> },
+    Done,
+}
+
+struct Item {
+    rel: String,
+    is_dir: bool,
+    prior: i32,
+    size: u64,
+}
+
+/// Search state: a generation counter so stale searches abort, and the last walked index.
+/// Root, build time and entries of the last walk.
+type Index = (PathBuf, Instant, Arc<Vec<Item>>);
+
+#[derive(Default)]
+pub struct Search {
+    generation: AtomicU64,
+    index: Mutex<Option<Index>>,
+}
+
+impl Search {
     pub fn next(&self) -> u64 {
-        self.0.fetch_add(1, Ordering::SeqCst) + 1
+        self.generation.fetch_add(1, Ordering::SeqCst) + 1
     }
     fn is_current(&self, g: u64) -> bool {
-        self.0.load(Ordering::SeqCst) == g
+        self.generation.load(Ordering::SeqCst) == g
+    }
+    fn cached(&self, root: &Path) -> Option<Arc<Vec<Item>>> {
+        let guard = self.index.lock().unwrap();
+        let (r, at, items) = guard.as_ref()?;
+        (r == root && at.elapsed() < INDEX_TTL).then(|| items.clone())
     }
 }
 
-/// Fuzzy-matches paths under `root`, honouring .gitignore. `None` means superseded.
-pub fn fuzzy(root: &Path, query: &str, limit: usize, generation: &Generation, g: u64) -> Option<Vec<Hit>> {
-    let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-    let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
-    let mut buf = Vec::new();
-    let mut hits = Vec::new();
+struct Scorer {
+    pattern: Pattern,
+    matcher: Matcher,
+    buf: Vec<char>,
+}
 
-    let walk = WalkBuilder::new(root).hidden(true).git_ignore(true).build();
-    for (i, entry) in walk.filter_map(|e| e.ok()).skip(1).take(MAX_WALK).enumerate() {
-        if i % 4096 == 0 && !generation.is_current(g) {
-            return None;
-        }
-        let Ok(rel) = entry.path().strip_prefix(root) else { continue };
-        let rel = rel.to_string_lossy().into_owned();
-        let Some(score) = pattern.score(Utf32Str::new(&rel, &mut buf), &mut matcher) else { continue };
-        hits.push((score, entry, rel));
+impl Scorer {
+    fn new(query: &str) -> Self {
+        let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
+        Self { pattern, matcher: Matcher::new(Config::DEFAULT.match_paths()), buf: Vec::new() }
     }
-    if !generation.is_current(g) {
-        return None;
+    fn score(&mut self, item: &Item) -> Option<i32> {
+        let s = self.pattern.score(Utf32Str::new(&item.rel, &mut self.buf), &mut self.matcher)?;
+        Some(s as i32 + item.prior)
     }
-
-    // Shorter paths win ties: `src/app.ts` beats `src/deep/nested/app.ts`.
-    hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.2.len().cmp(&b.2.len())));
-    hits.truncate(limit);
-    Some(
-        hits.into_iter()
-            .map(|(score, entry, rel)| {
+    /// Best `limit` matches, with highlight indices computed only for those.
+    fn top(&mut self, root: &Path, items: &[Item], scored: &mut [(i32, usize)], limit: usize) -> Vec<Hit> {
+        // Shorter paths win ties: `src/app.ts` beats `src/deep/nested/app.ts`.
+        scored.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(items[a.1].rel.len().cmp(&items[b.1].rel.len())));
+        scored
+            .iter()
+            .take(limit)
+            .map(|&(score, i)| {
+                let item = &items[i];
                 let mut indices = Vec::new();
-                pattern.indices(Utf32Str::new(&rel, &mut buf), &mut matcher, &mut indices);
+                self.pattern.indices(Utf32Str::new(&item.rel, &mut self.buf), &mut self.matcher, &mut indices);
                 indices.sort_unstable();
                 indices.dedup();
                 Hit {
-                    path: entry.path().to_string_lossy().into_owned(),
-                    is_dir: entry.file_type().is_some_and(|t| t.is_dir()),
-                    rel,
+                    path: root.join(&item.rel).to_string_lossy().into_owned(),
+                    rel: item.rel.clone(),
+                    is_dir: item.is_dir,
                     score,
                     indices,
                 }
             })
-            .collect(),
-    )
+            .collect()
+    }
+}
+
+/// Runs a search, streaming events through `emit` (which returns false once the receiver is gone).
+/// Returns early, without `Done`, when superseded by a newer generation.
+pub fn run(root: &Path, query: &str, limit: usize, search: &Search, g: u64, mut emit: impl FnMut(Event) -> bool) {
+    let mut scorer = Scorer::new(query);
+    let mut scored = Vec::new();
+    let items = match search.cached(root) {
+        Some(items) => {
+            scored.extend(items.iter().enumerate().filter_map(|(i, it)| Some((scorer.score(it)?, i))));
+            items
+        }
+        None => {
+            let mut items = Vec::new();
+            let now = SystemTime::now();
+            let walk = WalkBuilder::new(root)
+                .hidden(true)
+                .git_ignore(true)
+                .filter_entry(|e| {
+                    let name = e.file_name().to_string_lossy();
+                    !(SKIP_DIRS.contains(&name.as_ref()) || (e.depth() == 1 && name == "Library"))
+                })
+                .build();
+            for entry in walk.filter_map(|e| e.ok()).skip(1).take(MAX_WALK) {
+                let Ok(rel) = entry.path().strip_prefix(root) else { continue };
+                let rel = rel.to_string_lossy().into_owned();
+                let meta = entry.metadata().ok();
+                let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
+                let age = meta
+                    .as_ref()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| now.duration_since(t).ok())
+                    .map_or(u64::MAX, |d| d.as_secs());
+                let item = Item {
+                    prior: rank::prior(&rel, is_dir, entry.depth(), age),
+                    size: meta.map_or(0, |m| m.len()),
+                    rel,
+                    is_dir,
+                };
+                if let Some(s) = scorer.score(&item) {
+                    scored.push((s, items.len()));
+                }
+                items.push(item);
+                if items.len() % CHUNK == 0 {
+                    if !search.is_current(g) {
+                        return;
+                    }
+                    let hits = scorer.top(root, &items, &mut scored, limit);
+                    if !emit(Event::Names { hits, done: false }) {
+                        return;
+                    }
+                }
+            }
+            let items = Arc::new(items);
+            *search.index.lock().unwrap() = Some((root.to_path_buf(), Instant::now(), items.clone()));
+            items
+        }
+    };
+    if !search.is_current(g) || !emit(Event::Names { hits: scorer.top(root, &items, &mut scored, limit), done: true }) {
+        return;
+    }
+    if query.chars().count() >= CONTENT_MIN_CHARS && !content(root, query, &items, search, g, &mut emit) {
+        return;
+    }
+    emit(Event::Done);
+}
+
+/// Greps file contents, most likely files first. Returns false when cancelled.
+fn content(
+    root: &Path,
+    query: &str,
+    items: &[Item],
+    search: &Search,
+    g: u64,
+    emit: &mut impl FnMut(Event) -> bool,
+) -> bool {
+    let Ok(matcher) = RegexMatcherBuilder::new().case_smart(true).fixed_strings(true).build(query) else {
+        return true;
+    };
+    let mut searcher = SearcherBuilder::new().binary_detection(BinaryDetection::quit(0)).line_number(true).build();
+    let mut files: Vec<&Item> =
+        items.iter().filter(|i| !i.is_dir && i.size > 0 && i.size <= CONTENT_MAX_SIZE).collect();
+    files.sort_by_key(|i| -i.prior);
+
+    let (mut batch, mut total, mut flushed) = (Vec::new(), 0, Instant::now());
+    for item in files.into_iter().take(CONTENT_MAX_FILES) {
+        if !search.is_current(g) {
+            return false;
+        }
+        let path = root.join(&item.rel);
+        let mut n = 0;
+        let _ = searcher.search_path(
+            &matcher,
+            &path,
+            UTF8(|line, text| {
+                n += 1;
+                batch.push(LineHit {
+                    path: path.to_string_lossy().into_owned(),
+                    rel: item.rel.clone(),
+                    line,
+                    text: text.trim().chars().take(200).collect(),
+                });
+                Ok(n < HITS_PER_FILE)
+            }),
+        );
+        total += n;
+        let full = total >= CONTENT_MAX_HITS;
+        if !batch.is_empty() && (full || flushed.elapsed() > Duration::from_millis(60)) {
+            if !emit(Event::Content { hits: std::mem::take(&mut batch) }) {
+                return false;
+            }
+            flushed = Instant::now();
+        }
+        if full {
+            return true;
+        }
+    }
+    batch.is_empty() || emit(Event::Content { hits: batch })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    fn collect(root: &Path, query: &str, s: &Search) -> Vec<Event> {
+        let g = s.next();
+        let mut out = Vec::new();
+        run(root, query, 10, s, g, |e| {
+            out.push(e);
+            true
+        });
+        out
+    }
+
+    fn names(events: &[Event]) -> Vec<String> {
+        events
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                Event::Names { hits, done: true } => Some(hits.iter().map(|h| h.rel.clone()).collect()),
+                _ => None,
+            })
+            .unwrap()
+    }
 
     #[test]
     fn ranks_matches_and_respects_gitignore() {
@@ -88,24 +276,55 @@ mod tests {
         fs::create_dir_all(root.join(".git")).unwrap();
         fs::create_dir_all(root.join("src/deep")).unwrap();
         fs::create_dir_all(root.join("target")).unwrap();
-        fs::write(root.join(".gitignore"), "target\n").unwrap();
+        fs::create_dir_all(root.join("node_modules")).unwrap();
+        fs::write(root.join(".gitignore"), "ignored\n").unwrap();
         fs::write(root.join("src/app.ts"), "").unwrap();
         fs::write(root.join("src/deep/app.ts"), "").unwrap();
         fs::write(root.join("target/app.ts"), "").unwrap();
+        fs::write(root.join("node_modules/app.ts"), "").unwrap();
+        fs::write(root.join("ignored"), "").unwrap();
 
-        let g = Generation::default();
-        let n = g.next();
-        let hits = fuzzy(root, "app", 10, &g, n).unwrap();
-        let rels: Vec<_> = hits.iter().map(|h| h.rel.as_str()).collect();
-        assert_eq!(rels, ["src/app.ts", "src/deep/app.ts"]);
+        assert_eq!(names(&collect(root, "app", &Search::default())), ["src/app.ts", "src/deep/app.ts"]);
     }
 
     #[test]
-    fn superseded_search_returns_none() {
+    fn priors_break_fuzzy_ties() {
         let d = tempfile::tempdir().unwrap();
-        let g = Generation::default();
-        let stale = g.next();
-        g.next();
-        assert!(fuzzy(d.path(), "x", 10, &g, stale).is_none());
+        fs::write(d.path().join("notes.xml"), "").unwrap();
+        fs::write(d.path().join("notes.pdf"), "").unwrap();
+        assert_eq!(names(&collect(d.path(), "notes", &Search::default())), ["notes.pdf", "notes.xml"]);
+    }
+
+    #[test]
+    fn streams_content_hits_after_names() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("a.txt"), "one\nneedle here\n").unwrap();
+        fs::write(d.path().join("b.bin"), b"needle\0binary").unwrap();
+        let events = collect(d.path(), "needle", &Search::default());
+        let hits: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Content { hits } => Some(hits),
+                _ => None,
+            })
+            .flatten()
+            .map(|h| (h.rel.as_str(), h.line, h.text.as_str()))
+            .collect();
+        assert_eq!(hits, [("a.txt", 2, "needle here")]);
+        assert!(matches!(events.last(), Some(Event::Done)));
+    }
+
+    #[test]
+    fn superseded_search_stops() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Search::default();
+        let stale = s.next();
+        s.next();
+        let mut events = 0;
+        run(d.path(), "x", 10, &s, stale, |_| {
+            events += 1;
+            true
+        });
+        assert_eq!(events, 0);
     }
 }

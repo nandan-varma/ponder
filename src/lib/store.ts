@@ -27,9 +27,8 @@ interface State {
   sort: Sort;
   previewOpen: boolean;
   terminalOpen: boolean;
-  paletteOpen: false | "files" | "commands";
   sidebarWidth: number;
-  /** Narrows the current folder's listing; cleared on navigation. */
+  /** Search query: narrows the current folder's listing in place; cleared on navigation. */
   filter: string;
   pinned: string[];
   /** Most recently visited folders, newest first. */
@@ -79,7 +78,6 @@ export const useStore = create<State & Actions>()(
         sort: { key: "name", asc: true },
         previewOpen: true,
         terminalOpen: false,
-        paletteOpen: false,
         sidebarWidth: 220,
         filter: "",
         pinned: [],

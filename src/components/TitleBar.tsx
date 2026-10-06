@@ -1,9 +1,8 @@
 import clsx from "clsx";
-import { Command, PanelRight, Plus, SquareTerminal, X } from "lucide-react";
-import { run } from "../lib/commands";
+import { PanelRight, Plus, SquareTerminal, X } from "lucide-react";
 import { basename } from "../lib/path";
 import { useStore } from "../lib/store";
-import { IconButton, Kbd } from "./ui";
+import { IconButton } from "./ui";
 
 /** Window chrome: tabs live here, beside the traffic lights, like a browser. */
 export function TitleBar() {
@@ -57,14 +56,6 @@ export function TitleBar() {
         <div data-tauri-drag-region className="h-full min-w-6 flex-1" />
       </div>
 
-      <button
-        onClick={() => run("go.commands")}
-        className="flex h-7 items-center gap-2 rounded-lg px-2.5 text-xs text-muted transition-colors hover:bg-hover hover:text-fg"
-      >
-        <Command size={13} />
-        Commands
-        <Kbd shortcut="mod+k" />
-      </button>
       <IconButton label="Terminal" shortcut="ctrl+`" active={terminalOpen} onClick={() => toggle("terminalOpen")}>
         <SquareTerminal size={15} />
       </IconButton>

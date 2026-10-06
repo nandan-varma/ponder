@@ -2,6 +2,7 @@ import { downloadDir, desktopDir } from "@tauri-apps/api/path";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, isDir, type Entry } from "./api";
+import { bump } from "./frecency";
 import { reload, useListing } from "./listing";
 import { basename, dirname } from "./path";
 import { useStore } from "./store";
@@ -14,7 +15,7 @@ export interface Command {
   shortcut?: string;
   /** Extra shortcuts that trigger the command but aren't displayed. */
   alt?: string[];
-  /** Disabled commands are hidden from the palette and ignore shortcuts. */
+  /** Disabled commands are hidden from menus and ignore shortcuts. */
   enabled?: () => boolean;
   run: () => unknown;
 }
@@ -30,6 +31,7 @@ const selectedEntries = () => {
 
 /** Folders navigate; files open in their default app. */
 export function open(entry: Pick<Entry, "path" | "targetKind" | "name">) {
+  bump(entry.path);
   if (isDir(entry) && !entry.name.endsWith(".app")) return st().navigate(entry.path);
   return attempt(() => openPath(entry.path));
 }
@@ -89,19 +91,12 @@ export const commands: Command[] = [
   { id: "go.desktop", title: "Desktop", group: "Go", shortcut: "mod+shift+d", run: goTo(desktopDir) },
   { id: "go.downloads", title: "Downloads", group: "Go", shortcut: "alt+mod+l", run: goTo(downloadDir) },
   {
-    id: "go.files",
-    title: "Find Files…",
-    group: "Go",
-    shortcut: "mod+p",
-    run: () => st().set({ paletteOpen: "files" }),
-  },
-  {
-    id: "go.filter",
-    title: "Filter This Folder",
+    id: "go.search",
+    title: "Search",
     group: "Go",
     shortcut: "mod+f",
-    alt: ["/"],
-    run: () => document.querySelector<HTMLInputElement>("#folder-filter")?.focus(),
+    alt: ["mod+p", "/"],
+    run: () => document.querySelector<HTMLInputElement>("#search")?.focus(),
   },
   {
     id: "go.pin",
@@ -110,7 +105,6 @@ export const commands: Command[] = [
     shortcut: "mod+shift+=",
     run: () => st().togglePin(selectedEntries().find(isDir)?.path ?? cwd()),
   },
-  { id: "go.commands", title: "Command Palette…", group: "Go", shortcut: "mod+k", alt: ["mod+shift+p"], run: () => st().set({ paletteOpen: "commands" }) },
 
   // File
   {
