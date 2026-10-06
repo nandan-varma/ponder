@@ -1,6 +1,6 @@
 import { ArrowRight, Command, FolderOpen, HardDrive, Search, X } from "lucide-react";
 import { useState } from "react";
-import { api } from "../lib/api";
+import { openPrivacySettings } from "../lib/api";
 import { useStore } from "../lib/store";
 import { attempt } from "../lib/toast";
 import { Button, Sheet } from "./ui";
@@ -50,7 +50,7 @@ export function Onboarding() {
         <h1 id="welcome-title" className="text-2xl font-semibold tracking-tight">{current.title}</h1>
         <p className="mt-3 text-sm leading-6 text-muted">{current.description}</p>
         <div className="mt-3 min-h-10">
-          {step === 2 && <Button onClick={() => void attempt(api.openPrivacySettings)}>Open Full Disk Access settings</Button>}
+          {step === 2 && <Button onClick={() => void attempt(openPrivacySettings)}>Open Full Disk Access settings</Button>}
         </div>
         <div className="mt-auto flex items-center justify-between gap-4 pt-8">
           <div className="flex gap-1.5" role="img" aria-label={`Step ${step + 1} of ${steps.length}`}>

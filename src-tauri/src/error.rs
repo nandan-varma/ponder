@@ -5,8 +5,6 @@ pub enum Error {
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
-    Trash(#[from] trash::Error),
-    #[error(transparent)]
     Git(#[from] git2::Error),
     #[error(transparent)]
     Watch(#[from] notify_debouncer_full::notify::Error),

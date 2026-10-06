@@ -166,7 +166,7 @@ pub fn discard(paths: &[PathBuf]) -> Result<()> {
         .filter_map(|e| e.path().ok().map(|p| workdir.join(p.trim_end_matches('/'))))
         .collect();
     if !untracked.is_empty() {
-        trash::delete_all(&untracked)?;
+        crate::fs::trash_items(&untracked)?;
     }
     Ok(())
 }

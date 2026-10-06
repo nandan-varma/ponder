@@ -1,7 +1,7 @@
 //! Thin AppKit bridge: window glass, Quick Look, sharing, Open With, Finder icons and the file pasteboard.
 
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::c_int;
 use std::sync::OnceLock;
 
 use block2::RcBlock;
@@ -375,13 +375,8 @@ type CgsConnection = usize;
 type SetBlurFn = unsafe extern "C" fn(CgsConnection, c_int, c_int) -> c_int;
 type ConnectionFn = unsafe extern "C" fn() -> CgsConnection;
 
-unsafe extern "C" {
-    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-}
-
-fn dlsym_fn<T>(symbol: &[u8]) -> Option<T> {
-    const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
-    let ptr = unsafe { dlsym(RTLD_DEFAULT, symbol.as_ptr().cast()) };
+fn dlsym_fn<T>(symbol: &std::ffi::CStr) -> Option<T> {
+    let ptr = unsafe { libc::dlsym(libc::RTLD_DEFAULT, symbol.as_ptr()) };
     (!ptr.is_null()).then(|| unsafe { std::mem::transmute_copy(&ptr) })
 }
 
@@ -414,9 +409,9 @@ pub fn enable_glass(window: &NSWindow) {
 
 /// Changes the WindowServer blur radius behind `window` (0 disables it).
 pub fn set_blur(window: &NSWindow, radius: c_int) {
-    let set_blur = dlsym_fn::<SetBlurFn>(b"CGSSetWindowBackgroundBlurRadius\0");
-    let connection = dlsym_fn::<ConnectionFn>(b"CGSDefaultConnectionForThread\0")
-        .or_else(|| dlsym_fn(b"CGSMainConnectionID\0"))
+    let set_blur = dlsym_fn::<SetBlurFn>(c"CGSSetWindowBackgroundBlurRadius");
+    let connection = dlsym_fn::<ConnectionFn>(c"CGSDefaultConnectionForThread")
+        .or_else(|| dlsym_fn(c"CGSMainConnectionID"))
         .map(|f| unsafe { f() });
     if let (Some(set_blur), Some(conn)) = (set_blur, connection.filter(|c| *c != 0)) {
         unsafe { set_blur(conn, window.windowNumber() as c_int, radius) };

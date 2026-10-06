@@ -1,4 +1,5 @@
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Filters } from "./query";
 
 export type Kind = "dir" | "file" | "symlink";
@@ -118,6 +119,7 @@ export const api = {
   readBytes: (path: string, max: number) => invoke<number[]>("read_bytes", { path, max }),
   listArchive: (path: string) => invoke<ArchiveListing>("list_archive", { path }),
   compress: (paths: string[], parent: string) => invoke<string>("compress", { paths, parent }),
+  /** Extracts any archive libarchive reads (zip, tar, gz, xz, 7z…) into a folder beside it. */
   extract: (path: string) => invoke<string>("extract", { path }),
   gitInfo: (dir: string) => invoke<GitInfo | null>("git_info", { dir }),
   gitStage: (paths: string[]) => invoke<void>("git_stage", { paths }),
@@ -148,7 +150,6 @@ export const api = {
   pasteboardRead: () => invoke<string[]>("pasteboard_read"),
   dragIcon: (path: string) => invoke<string>("drag_icon", { path }),
   setGlassBlur: (radius: number) => invoke<void>("set_glass_blur", { radius }),
-  openPrivacySettings: () => invoke<void>("open_privacy_settings"),
 };
 
 export const iconUrl = (path: string, size = 32) =>
@@ -159,3 +160,6 @@ export const assetUrl = (path: string) => convertFileSrc(path);
 /** A small Quick Look thumbnail, cached natively; `modified` busts the cache when the file changes. */
 export const thumbUrl = (path: string, size: number, modified: number) =>
   `${convertFileSrc(path, "thumb")}?s=${Math.round(size * window.devicePixelRatio)}&m=${modified}`;
+
+/** The Full Disk Access pane: macOS grants that access only through System Settings. */
+export const openPrivacySettings = () => openUrl("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles");

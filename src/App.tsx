@@ -9,7 +9,7 @@ import { ListView } from "./components/ListView";
 import { Preview } from "./components/Preview";
 import { Settings } from "./components/Settings";
 import { useAppearance } from "./lib/useAppearance";
-import { api } from "./lib/api";
+import { openPrivacySettings } from "./lib/api";
 import { attempt } from "./lib/toast";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
@@ -103,7 +103,7 @@ function Content({ dropTarget }: { dropTarget: string | null }) {
       <Notice icon={<FolderX size={28} strokeWidth={1.5} />} title="Can’t open this folder" detail={error}>
         <div className="mt-3 flex gap-2">
           <Button onClick={() => void reload(path)}>Try again</Button>
-          {/operation not permitted|permission denied/i.test(error) && <Button onClick={() => void attempt(api.openPrivacySettings)}>Open Full Disk Access settings</Button>}
+          {/operation not permitted|permission denied/i.test(error) && <Button onClick={() => void attempt(openPrivacySettings)}>Open Full Disk Access settings</Button>}
         </div>
       </Notice>
     );

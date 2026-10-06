@@ -25,6 +25,9 @@ export interface Command {
   run: () => unknown;
 }
 
+/** Archives the backend's libarchive can extract. */
+const ARCHIVE = /\.(zip|jar|tar|tgz|tbz2|txz|gz|bz2|xz|7z|rar)$/i;
+
 const st = () => useStore.getState();
 const cwd = () => useListing.getState().path;
 const selected = () => st().selection;
@@ -257,9 +260,9 @@ export const commands: Command[] = [
   },
   {
     id: "file.extract",
-    title: "Extract ZIP",
+    title: "Extract Archive",
     group: "File",
-    enabled: () => selectedEntries().length === 1 && /\.zip$/i.test(selectedEntries()[0]!.name) && !isDir(selectedEntries()[0]!),
+    enabled: () => selectedEntries().length === 1 && ARCHIVE.test(selectedEntries()[0]!.name) && !isDir(selectedEntries()[0]!),
     run: async () => {
       const source = selected()[0];
       if (!source) return;

@@ -2,7 +2,6 @@ mod archive;
 mod error;
 mod fs;
 mod git;
-#[cfg(target_os = "macos")]
 mod macos;
 mod preview;
 mod rank;
@@ -26,7 +25,6 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
 }
 
 /// Runs `f` on the AppKit main thread and waits for its result.
-#[cfg(target_os = "macos")]
 fn on_main<T: Send + 'static>(
     app: &AppHandle,
     f: impl FnOnce(objc2::MainThreadMarker) -> T + Send + 'static,
@@ -71,19 +69,6 @@ async fn eject(path: String) -> Result<()> {
 #[tauri::command]
 async fn list_dir(path: String) -> Result<Vec<fs::Entry>> {
     blocking(move || fs::list_dir(Path::new(&path))).await
-}
-
-/// Opens the macOS Full Disk Access pane. TCC grants access only through System Settings.
-#[cfg(target_os = "macos")]
-#[tauri::command]
-async fn open_privacy_settings() -> Result<()> {
-    blocking(|| {
-        let status = std::process::Command::new("/usr/bin/open")
-            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
-            .status()?;
-        if status.success() { Ok(()) } else { Err(Error::Msg("Could not open System Settings".into())) }
-    })
-    .await
 }
 
 #[tauri::command]
@@ -152,7 +137,6 @@ async fn transfer(
                 let _ = on_progress.send(p.clone());
             },
             || cancelled.load(Ordering::Relaxed),
-            !mv,
         )
     })
     .await;
@@ -238,7 +222,6 @@ async fn git_remote_url(path: String) -> Result<Option<String>> {
 }
 
 /// Native warning alert; resolves to whether `action` was chosen.
-#[cfg(target_os = "macos")]
 #[tauri::command]
 async fn confirm(app: AppHandle, message: String, info: String, action: String) -> Result<bool> {
     // The modal can stay up indefinitely; wait for it on the blocking pool, not an async worker.
@@ -276,7 +259,6 @@ fn watch(app: AppHandle, watcher: State<watch::Watcher>, path: String) -> Result
     watcher.watch(app, Path::new(&path))
 }
 
-#[cfg(target_os = "macos")]
 #[tauri::command]
 fn quick_look(
     app: AppHandle,
@@ -302,7 +284,6 @@ fn quick_look(
     })
 }
 
-#[cfg(target_os = "macos")]
 #[tauri::command]
 fn share(app: AppHandle, paths: Vec<String>, anchor: macos::Anchor) -> Result<()> {
     let window = app.get_webview_window("main").ok_or_else(|| Error::Msg("no main window".into()))?;
@@ -314,25 +295,21 @@ fn share(app: AppHandle, paths: Vec<String>, anchor: macos::Anchor) -> Result<()
     })
 }
 
-#[cfg(target_os = "macos")]
 #[tauri::command]
 async fn open_with_apps(path: String) -> Result<Vec<macos::App>> {
     blocking(move || Ok(macos::open_with_apps(&path))).await
 }
 
-#[cfg(target_os = "macos")]
 #[tauri::command]
 fn pasteboard_write(paths: Vec<String>) -> bool {
     macos::write_files(&paths)
 }
 
-#[cfg(target_os = "macos")]
 #[tauri::command]
 fn pasteboard_read() -> Vec<String> {
     macos::read_files()
 }
 
-#[cfg(target_os = "macos")]
 #[tauri::command]
 fn set_glass_blur(window: tauri::WebviewWindow, radius: u32) -> Result<()> {
     let ptr = window.ns_window().map_err(|e| Error::Msg(e.to_string()))? as usize;
@@ -344,7 +321,6 @@ fn set_glass_blur(window: tauri::WebviewWindow, radius: u32) -> Result<()> {
 }
 
 /// Writes the item's icon to the cache dir so the drag plugin can show it.
-#[cfg(target_os = "macos")]
 #[tauri::command]
 async fn drag_icon(app: AppHandle, path: String) -> Result<String> {
     let dir = app.path().app_cache_dir().map_err(|e| Error::Msg(e.to_string()))?;
@@ -368,10 +344,8 @@ async fn drag_icon(app: AppHandle, path: String) -> Result<String> {
 
 /// Icons for regular files depend only on their extension; folders and bundles
 /// can carry custom icons, so those are cached per path.
-#[cfg(target_os = "macos")]
 const ICON_CACHE_MAX: usize = 2_048;
 
-#[cfg(target_os = "macos")]
 fn icon_cache_key(path: &Path, size: u32) -> String {
     match path.extension() {
         Some(ext) if !path.is_dir() => format!("{size}:.{}", ext.to_string_lossy().to_lowercase()),
@@ -379,33 +353,16 @@ fn icon_cache_key(path: &Path, size: u32) -> String {
     }
 }
 
-#[cfg(target_os = "macos")]
 const THUMB_CACHE_MAX: usize = 512;
 
-/// Rendered PNGs; past the cap the oldest go first, so scrolling a big folder keeps recent ones.
-#[cfg(target_os = "macos")]
-#[derive(Default)]
-struct PngCache {
-    map: HashMap<String, Arc<Vec<u8>>>,
-    order: std::collections::VecDeque<String>,
-}
+/// Rendered PNGs, least recently used dropped first.
+type PngCache = lru::LruCache<String, Arc<Vec<u8>>>;
 
-#[cfg(target_os = "macos")]
-impl PngCache {
-    fn insert(&mut self, key: String, png: Arc<Vec<u8>>, max: usize) {
-        if self.map.insert(key.clone(), png).is_none() {
-            self.order.push_back(key);
-        }
-        while self.order.len() > max {
-            if let Some(old) = self.order.pop_front() {
-                self.map.remove(&old);
-            }
-        }
-    }
+fn png_cache(cap: usize) -> Arc<Mutex<PngCache>> {
+    Arc::new(Mutex::new(PngCache::new(cap.try_into().expect("nonzero cache size"))))
 }
 
 /// Finder icons (`icon://`) or Quick Look thumbnails (`thumb://`) for `/<path>?s=<px>[&m=<mtime>]`.
-#[cfg(target_os = "macos")]
 fn image_response(req: &tauri::http::Request<Vec<u8>>, cache: &Mutex<PngCache>, thumb: bool) -> Response<Vec<u8>> {
     let uri = req.uri();
     // convertFileSrc encodes the whole path, so it arrives as `/%2FUsers%2F…`.
@@ -421,14 +378,14 @@ fn image_response(req: &tauri::http::Request<Vec<u8>>, cache: &Mutex<PngCache>, 
         icon_cache_key(Path::new(&path), size)
     };
     let lock = || cache.lock().unwrap_or_else(PoisonError::into_inner);
-    let cached = lock().map.get(&key).cloned();
+    let cached = lock().get(&key).cloned();
     let png = cached.or_else(|| {
         let png = Arc::new(if thumb {
             macos::thumbnail_png(&path, size as f64)?
         } else {
             macos::icon_png(&path, size as f64)?
         });
-        lock().insert(key, png.clone(), if thumb { THUMB_CACHE_MAX } else { ICON_CACHE_MAX });
+        lock().put(key, png.clone());
         Some(png)
     });
     match png {
@@ -465,10 +422,8 @@ pub fn run() {
         .manage(watch::Watcher::default())
         .manage(search::Search::default());
 
-    #[cfg(target_os = "macos")]
     let builder = {
-        let icons: Arc<Mutex<PngCache>> = Arc::default();
-        let thumbs: Arc<Mutex<PngCache>> = Arc::default();
+        let (icons, thumbs) = (png_cache(ICON_CACHE_MAX), png_cache(THUMB_CACHE_MAX));
         builder
             .register_asynchronous_uri_scheme_protocol("icon", move |_ctx, req, responder| {
                 let cache = icons.clone();
@@ -484,9 +439,7 @@ pub fn run() {
     builder
         .manage(Transfers::default())
         .setup(|app| {
-            #[cfg(target_os = "macos")]
             macos::init(app.handle());
-            #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main")
                 && let Ok(ptr) = window.ns_window()
             {
@@ -500,8 +453,6 @@ pub fn run() {
             places,
             eject,
             list_dir,
-            #[cfg(target_os = "macos")]
-            open_privacy_settings,
             stat,
             create_dir,
             create_file,
@@ -524,39 +475,15 @@ pub fn run() {
             search,
             cancel_search,
             watch,
-            #[cfg(target_os = "macos")]
             quick_look,
-            #[cfg(target_os = "macos")]
             share,
-            #[cfg(target_os = "macos")]
             open_with_apps,
-            #[cfg(target_os = "macos")]
             pasteboard_write,
-            #[cfg(target_os = "macos")]
             pasteboard_read,
-            #[cfg(target_os = "macos")]
             drag_icon,
-            #[cfg(target_os = "macos")]
             set_glass_blur,
-            #[cfg(target_os = "macos")]
             confirm,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
-}
-
-#[cfg(all(test, target_os = "macos"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn png_cache_evicts_oldest_first() {
-        let mut c = PngCache::default();
-        for k in ["a", "b", "c"] {
-            c.insert(k.into(), Arc::default(), 2);
-        }
-        c.insert("b".into(), Arc::default(), 2);
-        assert!(!c.map.contains_key("a"));
-        assert!(c.map.contains_key("b") && c.map.contains_key("c"));
-    }
 }

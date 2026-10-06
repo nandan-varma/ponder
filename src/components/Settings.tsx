@@ -7,7 +7,7 @@ import type { SortKey } from "../lib/format";
 import { basename } from "../lib/path";
 import { FONT_SIZE, PREVIEW_WIDTH, SIDEBAR_WIDTH, useStore, type SectionId } from "../lib/store";
 import { SECTIONS } from "./Sidebar";
-import { api } from "../lib/api";
+import { openPrivacySettings } from "../lib/api";
 import { attempt } from "../lib/toast";
 import { Button, IconButton } from "./ui";
 
@@ -167,7 +167,7 @@ export function Settings() {
         <PageTitle title="Access & help" description="Manage macOS file access and revisit the first-run guide." />
         <Group title="File access">
           <Row label="Full Disk Access" hint="Optional. macOS may ask for individual folders when you open them." plain>
-            <Button onClick={() => void attempt(api.openPrivacySettings)}>Open System Settings</Button>
+            <Button onClick={() => void attempt(openPrivacySettings)}>Open System Settings</Button>
           </Row>
         </Group>
         <Group title="Getting started">

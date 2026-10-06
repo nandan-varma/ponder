@@ -42,16 +42,9 @@ fn millis(t: std::io::Result<std::time::SystemTime>) -> u64 {
     t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
 }
 
-#[cfg(target_os = "macos")]
 fn flagged_hidden(meta: &fs::Metadata) -> bool {
     use std::os::macos::fs::MetadataExt;
-    const UF_HIDDEN: u32 = 0x8000;
-    meta.st_flags() & UF_HIDDEN != 0
-}
-
-#[cfg(not(target_os = "macos"))]
-fn flagged_hidden(_: &fs::Metadata) -> bool {
-    false
+    meta.st_flags() & libc::UF_HIDDEN != 0
 }
 
 fn kind_of(ft: fs::FileType) -> Kind {
@@ -150,46 +143,25 @@ fn same_file(a: &Path, b: &Path) -> bool {
     matches!((a.symlink_metadata(), b.symlink_metadata()), (Ok(a), Ok(b)) if a.dev() == b.dev() && a.ino() == b.ino())
 }
 
+/// Copies without progress or cancellation.
 fn copy_recursive(from: &Path, to: &Path) -> Result<()> {
-    let meta = fs::symlink_metadata(from)?;
-    if meta.is_symlink() {
-        std::os::unix::fs::symlink(fs::read_link(from)?, to)?;
-    } else if meta.is_dir() {
-        fs::create_dir(to)?;
-        for e in fs::read_dir(from)? {
-            let e = e?;
-            copy_recursive(&e.path(), &to.join(e.file_name()))?;
-        }
-    } else {
-        // clonefile preserves APFS copy-on-write speed and fails if `to` exists.
-        // Other volumes use an exclusive streamed copy.
-        #[cfg(target_os = "macos")]
-        if clone_file(from, to)? {
-            return Ok(());
-        }
-        let mut input = fs::File::open(from)?;
-        let mut output = fs::OpenOptions::new().write(true).create_new(true).open(to)?;
-        std::io::copy(&mut input, &mut output)?;
-        output.set_permissions(meta.permissions())?;
-    }
-    Ok(())
+    let mut progress = CopyProgress { copied: 0, total: 0, current: String::new() };
+    copy_with_progress(from, to, &mut progress, &mut |_| {}, &|| false).map(|_| ())
 }
 
-#[cfg(target_os = "macos")]
-fn clone_file(from: &Path, to: &Path) -> Result<bool> {
-    use std::ffi::CString;
+fn c_path(p: &Path) -> Result<std::ffi::CString> {
     use std::os::unix::ffi::OsStrExt;
-    unsafe extern "C" {
-        fn clonefile(src: *const std::ffi::c_char, dst: *const std::ffi::c_char, flags: u32) -> std::ffi::c_int;
-    }
-    let src = CString::new(from.as_os_str().as_bytes()).map_err(|e| Error::Msg(e.to_string()))?;
-    let dst = CString::new(to.as_os_str().as_bytes()).map_err(|e| Error::Msg(e.to_string()))?;
-    if unsafe { clonefile(src.as_ptr(), dst.as_ptr(), 0) } == 0 {
+    std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|e| Error::Msg(e.to_string()))
+}
+
+/// APFS copy-on-write clone; fails if `to` exists. False when the volume can't clone.
+fn clone_file(from: &Path, to: &Path) -> Result<bool> {
+    if unsafe { libc::clonefile(c_path(from)?.as_ptr(), c_path(to)?.as_ptr(), 0) } == 0 {
         return Ok(true);
     }
     let err = std::io::Error::last_os_error();
-    // EXDEV, ENOTSUP and ENOSYS: clone unavailable for this volume.
-    if matches!(err.raw_os_error(), Some(18 | 45 | 78)) { Ok(false) } else { Err(err.into()) }
+    let unsupported = matches!(err.raw_os_error(), Some(libc::EXDEV | libc::ENOTSUP | libc::ENOSYS));
+    if unsupported { Ok(false) } else { Err(err.into()) }
 }
 
 fn remove_partial(path: &Path) -> Result<()> {
@@ -273,7 +245,6 @@ fn copy_with_progress(
             }
         }
     } else {
-        #[cfg(target_os = "macos")]
         if clone_file(from, to)? {
             progress.current = from.to_string_lossy().into_owned();
             progress.copied = progress.copied.saturating_add(meta.len());
@@ -321,7 +292,7 @@ pub fn conflicts(sources: &[PathBuf], dest: &Path) -> Vec<PathBuf> {
 /// Copies or moves `sources` into `dest`, settling name collisions with `resolve`.
 #[cfg(test)]
 pub fn transfer(sources: &[PathBuf], dest: &Path, mv: bool, resolve: impl Fn(&Path) -> Resolve) -> Result<Transferred> {
-    transfer_with_progress(sources, dest, mv, resolve, |_| {}, || false, false)
+    transfer_with_progress(sources, dest, mv, resolve, |_| {}, || false)
 }
 
 pub fn transfer_with_progress(
@@ -331,10 +302,9 @@ pub fn transfer_with_progress(
     resolve: impl Fn(&Path) -> Resolve,
     notify: impl FnMut(&CopyProgress),
     cancelled: impl Fn() -> bool,
-    stream: bool,
 ) -> Result<Transferred> {
     let mut out = Transferred::default();
-    match transfer_impl(sources, dest, mv, resolve, notify, cancelled, stream, &mut out) {
+    match transfer_impl(sources, dest, mv, resolve, notify, cancelled, &mut out) {
         Ok(()) => Ok(out),
         Err(err) if !out.created.is_empty() => {
             out.error = Some(err.to_string());
@@ -344,7 +314,6 @@ pub fn transfer_with_progress(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn transfer_impl(
     sources: &[PathBuf],
     dest: &Path,
@@ -352,15 +321,11 @@ fn transfer_impl(
     resolve: impl Fn(&Path) -> Resolve,
     mut notify: impl FnMut(&CopyProgress),
     cancelled: impl Fn() -> bool,
-    stream: bool,
     out: &mut Transferred,
 ) -> Result<()> {
     let verb = if mv { "move" } else { "copy" };
-    let total = if stream && !mv {
-        sources.iter().try_fold(0u64, |n, p| copy_size(p).map(|size| n.saturating_add(size)))?
-    } else {
-        0
-    };
+    // Only a progress estimate: an unreadable source fails on its own turn, after earlier items.
+    let total = if mv { 0 } else { sources.iter().map(|p| copy_size(p).unwrap_or(0)).fold(0u64, u64::saturating_add) };
     let mut progress = CopyProgress { copied: 0, total, current: String::new() };
     notify(&progress);
     for src in sources {
@@ -400,10 +365,8 @@ fn transfer_impl(
         };
         let result = if mv {
             move_one(src, &to).map(|_| true)
-        } else if stream {
-            copy_with_progress(src, &to, &mut progress, &mut notify, &cancelled)
         } else {
-            copy_recursive(src, &to).map(|_| true)
+            copy_with_progress(src, &to, &mut progress, &mut notify, &cancelled)
         };
         if matches!(result, Ok(false)) {
             remove_partial(&to)?;
@@ -436,33 +399,14 @@ fn transfer_impl(
     Ok(())
 }
 
+/// Renames without ever replacing `to`; across volumes, copies then removes.
 fn move_one(src: &Path, to: &Path) -> Result<()> {
-    #[cfg(target_os = "macos")]
-    {
-        use std::ffi::CString;
-        use std::os::unix::ffi::OsStrExt;
-        unsafe extern "C" {
-            fn renamex_np(from: *const std::ffi::c_char, to: *const std::ffi::c_char, flags: u32) -> std::ffi::c_int;
-        }
-        const RENAME_EXCL: u32 = 0x0000_0004;
-        let from = CString::new(src.as_os_str().as_bytes()).map_err(|e| Error::Msg(e.to_string()))?;
-        let target = CString::new(to.as_os_str().as_bytes()).map_err(|e| Error::Msg(e.to_string()))?;
-        if unsafe { renamex_np(from.as_ptr(), target.as_ptr(), RENAME_EXCL) } == 0 {
-            return Ok(());
-        }
-        let err = std::io::Error::last_os_error();
-        if err.raw_os_error() != Some(18) {
-            return Err(err.into());
-        } // EXDEV
+    if unsafe { libc::renamex_np(c_path(src)?.as_ptr(), c_path(to)?.as_ptr(), libc::RENAME_EXCL) } == 0 {
+        return Ok(());
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        if to.symlink_metadata().is_ok() {
-            return Err(Error::Msg(format!("“{}” already exists", to.display())));
-        }
-        if fs::rename(src, to).is_ok() {
-            return Ok(());
-        }
+    let err = std::io::Error::last_os_error();
+    if err.raw_os_error() != Some(libc::EXDEV) {
+        return Err(err.into());
     }
     copy_then_remove(src, to)
 }
@@ -496,7 +440,6 @@ pub fn relocate(pairs: &[(PathBuf, PathBuf)]) -> Result<()> {
 }
 
 /// Moves items to the Trash and returns where each landed, so they can be put back.
-#[cfg(target_os = "macos")]
 pub fn trash_items(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
     use objc2_foundation::{NSFileManager, NSString, NSURL};
     let fm = NSFileManager::defaultManager();
@@ -511,12 +454,6 @@ pub fn trash_items(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
             path.ok_or_else(|| Error::Msg(format!("Trashed “{}” but lost track of it", p.display())))
         })
         .collect()
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn trash_items(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
-    trash::delete_all(paths)?;
-    Ok(vec![])
 }
 
 #[derive(Debug, Serialize)]
@@ -608,7 +545,7 @@ mod tests {
         // The size of tokio's blocking pool threads, which run transfers.
         let out = std::thread::Builder::new()
             .stack_size(2 * 1024 * 1024)
-            .spawn(move || transfer_with_progress(&[src], &dest, false, |_| Resolve::Keep, |_| {}, || false, true))
+            .spawn(move || transfer_with_progress(&[src], &dest, false, |_| Resolve::Keep, |_| {}, || false))
             .unwrap()
             .join()
             .unwrap()
@@ -674,7 +611,6 @@ mod tests {
                 }
             },
             || stop.get(),
-            true,
         )
         .unwrap();
         assert!(out.cancelled);

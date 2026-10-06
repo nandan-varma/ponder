@@ -25,7 +25,6 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 tauri-plugin-pty = "0.3.1"
 tauri-plugin-drag = "2.1.1"
-trash = "5.2.9"
 notify-debouncer-full = "0.7.0"
 git2 = { version = "0.21.0", default-features = false }
 nucleo-matcher = "0.3.1"
@@ -37,9 +36,17 @@ grep-searcher = "0.1.17"
 grep-regex = "0.1.14"
 tauri-plugin-clipboard-manager = "2.4.1"
 tauri-plugin-window-state = "2"
-zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "8.6.0", default-features = false }
 tar = "0.4.46"
 flate2 = "1.1.10"
+libc = "0.2"
+lru = "0.16"
+objc2 = "0.6.5"
+objc2-app-kit = "0.3.2"
+objc2-foundation = "0.3.2"
+objc2-quick-look-ui = "0.3.2"
+objc2-quick-look-thumbnailing = "0.3.2"
+block2 = "0.6"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -49,14 +56,6 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6.5"
-objc2-app-kit = "0.3.2"
-objc2-foundation = "0.3.2"
-objc2-quick-look-ui = "0.3.2"
-objc2-quick-look-thumbnailing = "0.3.2"
-block2 = "0.6"
 
 [dev-dependencies]
 tempfile = "3.27.0"
