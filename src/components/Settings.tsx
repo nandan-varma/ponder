@@ -6,6 +6,8 @@ import type { SortKey } from "../lib/format";
 import { basename } from "../lib/path";
 import { useStore, type SectionId } from "../lib/store";
 import { SECTIONS } from "./Sidebar";
+import { api } from "../lib/api";
+import { attempt } from "../lib/toast";
 
 const EDITORS = ["Visual Studio Code", "Cursor", "Zed"];
 
@@ -37,7 +39,7 @@ export function Settings() {
 
 function Body({ close }: { close: () => void }) {
   const s = useStore();
-  const [section, setSection] = useState<"appearance" | "files" | "sidebar" | "tools">("appearance");
+  const [section, setSection] = useState<"appearance" | "files" | "sidebar" | "tools" | "access">("appearance");
   const custom = !EDITORS.includes(s.editor);
   const toggleIn = <T,>(list: T[], v: T, on: boolean) => (on ? list.filter((x) => x !== v) : [...list, v]);
   const navigation = [
@@ -45,6 +47,7 @@ function Body({ close }: { close: () => void }) {
     { id: "files", label: "Files & views", icon: FolderOpen },
     { id: "sidebar", label: "Sidebar", icon: PanelLeft },
     { id: "tools", label: "Developer tools", icon: TerminalSquare },
+    { id: "access", label: "Access & help", icon: FolderOpen },
   ] as const;
 
   return (
@@ -175,6 +178,19 @@ function Body({ close }: { close: () => void }) {
           ))}
         </Group>}
         </>}
+        {section === "access" && <>
+        <PageTitle title="Access & help" description="Manage macOS file access and revisit the first-run guide." />
+        <Group title="File access">
+          <Row label="Full Disk Access" hint="Optional. macOS may ask for individual folders when you open them." plain>
+            <button onClick={() => void attempt(api.openPrivacySettings)} className="rounded-md border border-stroke px-2 py-1 text-[12px] text-accent hover:bg-hover">Open System Settings</button>
+          </Row>
+        </Group>
+        <Group title="Getting started">
+          <Row label="Introduction" hint="Show the walkthrough again." plain>
+            <button onClick={() => { close(); s.set({ onboardingComplete: false }); }} className="rounded-md border border-stroke px-2 py-1 text-[12px] text-accent hover:bg-hover">Show guide</button>
+          </Row>
+        </Group>
+        </>}
         </main>
       </div>
     </div>
@@ -227,13 +243,17 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
 
 function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <input
-      type="checkbox"
-      role="switch"
-      checked={checked}
-      onChange={(e) => onChange(e.target.checked)}
-      className="relative h-[18px] w-8 cursor-pointer appearance-none rounded-full bg-raised transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-3.5 before:rounded-full before:bg-white before:shadow before:transition-transform checked:bg-accent checked:before:translate-x-3.5"
-    />
+    <span className="relative inline-flex h-6 w-10 shrink-0 items-center">
+      <input
+        type="checkbox"
+        role="switch"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer opacity-0"
+      />
+      <span aria-hidden="true" className="h-6 w-10 rounded-full border border-stroke bg-raised shadow-inner transition-colors duration-150 peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-card" />
+      <span aria-hidden="true" className="pointer-events-none absolute left-1 top-1 size-4 rounded-full bg-white shadow-sm transition-transform duration-150 peer-checked:translate-x-4" />
+    </span>
   );
 }
 

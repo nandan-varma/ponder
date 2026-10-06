@@ -149,6 +149,7 @@ export const api = {
   pasteboardRead: () => invoke<string[]>("pasteboard_read"),
   dragIcon: (path: string) => invoke<string>("drag_icon", { path }),
   setGlassBlur: (radius: number) => invoke<void>("set_glass_blur", { radius }),
+  openPrivacySettings: () => invoke<void>("open_privacy_settings"),
 };
 
 export const iconUrl = (path: string, size = 32) =>

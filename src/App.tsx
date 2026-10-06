@@ -9,6 +9,8 @@ import { ListView } from "./components/ListView";
 import { Preview } from "./components/Preview";
 import { Settings } from "./components/Settings";
 import { useAppearance } from "./lib/useAppearance";
+import { api } from "./lib/api";
+import { attempt } from "./lib/toast";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { TitleBar } from "./components/TitleBar";
@@ -17,8 +19,9 @@ import { listenForExternalDrops, useDropTarget } from "./lib/dnd";
 import { DragGhost } from "./components/DragGhost";
 import { FileDialogs } from "./components/FileDialogs";
 import { BatchRename } from "./components/BatchRename";
+import { Onboarding } from "./components/Onboarding";
 import { useKeyboard } from "./lib/keyboard";
-import { useDirectorySync, useListing } from "./lib/listing";
+import { reload, useDirectorySync, useListing } from "./lib/listing";
 import { installMenuBar } from "./lib/menu";
 import { basename } from "./lib/path";
 import { useActiveTab, useStore } from "./lib/store";
@@ -79,6 +82,7 @@ export default function App() {
       <BatchRename />
       <DragGhost />
       <Toasts />
+      <Onboarding />
     </div>
   );
 }
@@ -93,9 +97,10 @@ function Content({ dropTarget }: { dropTarget: string | null }) {
   if (error) {
     return (
       <Notice icon={<FolderX size={28} strokeWidth={1.5} />} title="Can’t open this folder" detail={error}>
-        {/operation not permitted/i.test(error) && (
-          <span className="text-faint">Grant Ponder Full Disk Access in System Settings → Privacy &amp; Security.</span>
-        )}
+        <div className="mt-3 flex gap-2">
+          <button type="button" onClick={() => void reload(path)} className="rounded-lg border border-stroke px-3 py-1.5 text-accent hover:bg-hover">Try again</button>
+          {/operation not permitted|permission denied/i.test(error) && <button type="button" onClick={() => void attempt(api.openPrivacySettings)} className="rounded-lg border border-stroke px-3 py-1.5 text-accent hover:bg-hover">Open Full Disk Access settings</button>}
+        </div>
       </Notice>
     );
   }

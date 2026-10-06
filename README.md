@@ -24,6 +24,12 @@ npm run check         # typecheck, tests, fmt, clippy
 npm run tauri build   # Ponder.app + .dmg in src-tauri/target/release/bundle
 ```
 
+## Install
+
+Download the macOS DMG from a published release, open it, and drag **Ponder** to **Applications**. Launch it from Applications. The first-run guide explains navigation and macOS file access. macOS may ask for access when you open protected folders; allow access to use those locations. Full Disk Access is optional and available from **Settings → Access & help**. If a folder remains blocked after changing access, use **Try again** in the folder view.
+
+Local `npm run tauri build` output is for development and is not signed or notarized. Tagged release builds use the signing and notarization workflow below.
+
 ## CI and releases
 
 - Frontend typecheck, tests, and build run on a Linux runner for changes to frontend files. Superseded runs are cancelled.

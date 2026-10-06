@@ -72,6 +72,19 @@ async fn list_dir(path: String) -> Result<Vec<fs::Entry>> {
     blocking(move || fs::list_dir(Path::new(&path))).await
 }
 
+/// Opens the macOS Full Disk Access pane. TCC grants access only through System Settings.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn open_privacy_settings() -> Result<()> {
+    blocking(|| {
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
+            .status()?;
+        if status.success() { Ok(()) } else { Err(Error::Msg("Could not open System Settings".into())) }
+    })
+    .await
+}
+
 #[tauri::command]
 async fn stat(path: String) -> Result<fs::Entry> {
     blocking(move || fs::entry(Path::new(&path))).await
@@ -430,6 +443,8 @@ pub fn run() {
             places,
             eject,
             list_dir,
+            #[cfg(target_os = "macos")]
+            open_privacy_settings,
             stat,
             create_dir,
             create_file,
