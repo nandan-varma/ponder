@@ -1,6 +1,7 @@
 import { exists, mkdir, readTextFile, watch, writeTextFile } from "@tauri-apps/plugin-fs";
 import { join } from "./path";
 import { sanitize, SETTINGS_KEYS, useStore } from "./store";
+import { ignore } from "./log";
 import { toast } from "./toast";
 
 /**
@@ -55,7 +56,7 @@ export async function syncSettingsFile(home: string) {
     clearTimeout(timer);
     timer = setTimeout(save, 300);
   });
-  const unwatch = await watch(path, () => void apply().catch(() => {}), { delayMs: 200 });
+  const unwatch = await watch(path, () => void apply().catch(ignore("reload settings.json")), { delayMs: 200 });
   return () => {
     unsub();
     unwatch();

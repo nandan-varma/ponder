@@ -11,6 +11,7 @@ import { useStore } from "../lib/store";
 import { rankHits } from "../lib/visits";
 import { FileIcon } from "./FileIcon";
 import { Kbd } from "./ui";
+import { ignore } from "../lib/log";
 
 type Result = { path: string; isDir: boolean };
 
@@ -43,7 +44,7 @@ export function SearchField() {
 
   useEffect(() => {
     setActive(-1);
-    if (!q && !filtered) return void api.cancelSearch().catch(() => {}), setNames([]), setLines([]), setBusy(false);
+    if (!q && !filtered) return void api.cancelSearch().catch(ignore("cancel search")), setNames([]), setLines([]), setBusy(false);
     let live = true;
     setBusy(true);
     setNames([]);

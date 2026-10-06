@@ -429,9 +429,27 @@ fn image_response(req: &tauri::http::Request<Vec<u8>>, cache: &Mutex<PngCache>, 
     .expect("static response parts are valid")
 }
 
+/// Panics also go to the log file, with a backtrace, before the default hook prints them.
+fn log_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        log::error!("panic: {info}\n{}", std::backtrace::Backtrace::force_capture());
+        default(info);
+    }));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
+        // One log for both sides: Rust `log` macros and the webview's `log.ts`.
+        // Stdout in dev; `~/Library/Logs/com.nandanvarma.ponder/Ponder.log` always.
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .level(if cfg!(debug_assertions) { log::LevelFilter::Debug } else { log::LevelFilter::Info })
+                .max_file_size(2_000_000)
+                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepOne)
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_fs::init())
@@ -469,6 +487,8 @@ pub fn run() {
     builder
         .manage(Transfers::default())
         .setup(|app| {
+            log_panics();
+            log::info!("Ponder {} starting", app.package_info().version);
             macos::init(app.handle());
             if let Some(window) = app.get_webview_window("main")
                 && let Ok(ptr) = window.ns_window()

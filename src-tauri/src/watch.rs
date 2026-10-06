@@ -14,11 +14,14 @@ pub struct Watcher(Mutex<Option<Debouncer<RecommendedWatcher, RecommendedCache>>
 
 impl Watcher {
     pub fn watch(&self, app: AppHandle, path: &Path) -> Result<()> {
-        let mut debouncer = new_debouncer(Duration::from_millis(150), None, move |res: DebounceEventResult| {
-            if res.is_ok_and(|events| !events.is_empty()) {
-                let _ = app.emit("fs-change", ());
-            }
-        })?;
+        let mut debouncer =
+            new_debouncer(Duration::from_millis(150), None, move |res: DebounceEventResult| match res {
+                Ok(events) if !events.is_empty() => {
+                    let _ = app.emit("fs-change", ());
+                }
+                Ok(_) => {}
+                Err(errors) => errors.iter().for_each(|e| log::warn!("watch: {e}")),
+            })?;
         debouncer.watch(path, RecursiveMode::NonRecursive)?;
         // Replacing drops (and stops) the previous watcher.
         *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(debouncer);

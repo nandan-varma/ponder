@@ -21,6 +21,7 @@
     { "identifier": "fs:allow-watch", "allow": [{ "path": "$HOME/.ponder/**" }] },
     "fs:allow-unwatch",
     "pty:default",
-    "drag:default"
+    "drag:default",
+    "log:default"
   ]
 }

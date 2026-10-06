@@ -23,4 +23,4 @@ Developer-focused file manager for macOS. Tauri 2 + React 19 + TypeScript + Tail
 - New user actions go in `commands.ts` with a shortcut, never as ad-hoc handlers.
 - Styling: use theme tokens from `styles.css` (`bg-card`, `bg-chrome`, `bg-popover`, `text-muted`, `border-stroke`, `bg-accent-soft`…) and type tokens (`text-2xs`, `text-caption`…, scaled by `--ui-scale`), not raw colors or pixel sizes. The window is transparent glass (WindowServer blur in `macos.rs::enable_glass`); surfaces must stay translucent.
 - Design goal is a fresh, modern dev tool — not a Finder clone.
-- Errors from commands are strings; surface them with `attempt()` / `toast()`.
+- Errors from commands are strings; surface them with `attempt()` / `toast()`. `api.ts` logs every failed command; best-effort calls use `.catch(ignore("what"))`, never an empty catch. Logs (Rust `log::` + `src/lib/log.ts`) go to `~/Library/Logs/com.nandanvarma.ponder/Ponder.log`; render crashes hit `Crash.tsx`.

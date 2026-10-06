@@ -1,6 +1,15 @@
-import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke as tauriInvoke, type InvokeArgs } from "@tauri-apps/api/core";
+import { log } from "./log";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Filters } from "./query";
+
+/** Every command goes through here, so each failure is logged with the command that raised it. */
+function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
+  return tauriInvoke<T>(cmd, args).catch((e: unknown) => {
+    log.warn(cmd, e);
+    throw e;
+  });
+}
 
 export type Kind = "dir" | "file" | "symlink";
 

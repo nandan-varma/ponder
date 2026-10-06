@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { useToasts } from "../lib/toast";
+import { dismiss, useToasts } from "../lib/toast";
 
 export function Toasts() {
   const toasts = useToasts((s) => s.toasts);
@@ -8,8 +8,11 @@ export function Toasts() {
       {toasts.map((t) => (
         <div
           key={t.id}
+          role={t.tone === "error" ? "alert" : undefined}
+          title="Click to dismiss"
+          onClick={() => dismiss(t.id)}
           className={clsx(
-            "max-w-md rounded-xl border border-stroke bg-popover px-3.5 py-2 text-xs shadow-float backdrop-blur-xl [animation:rise_200ms_var(--ease-out)]",
+            "pointer-events-auto max-w-md select-text rounded-xl border border-stroke bg-popover px-3.5 py-2 text-xs shadow-float backdrop-blur-xl [animation:rise_200ms_var(--ease-out)]",
             t.tone === "error" && "text-danger",
           )}
         >

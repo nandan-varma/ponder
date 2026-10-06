@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "./api";
 import { rowHeight, useStore } from "./store";
+import { ignore } from "./log";
 
 /** Applies appearance settings to the window and CSS. */
 export function useAppearance() {
@@ -9,7 +10,7 @@ export function useAppearance() {
   const blur = useStore((s) => s.blur);
   const tint = useStore((s) => s.tint);
   useEffect(() => void getCurrentWindow().setTheme(appearance === "system" ? null : appearance), [appearance]);
-  useEffect(() => void api.setGlassBlur(blur).catch(() => {}), [blur]);
+  useEffect(() => void api.setGlassBlur(blur).catch(ignore("glass blur")), [blur]);
   const density = useStore((s) => s.density);
   const fontSize = useStore((s) => s.fontSize);
   useEffect(() => document.documentElement.style.setProperty("--tint", String(tint)), [tint]);

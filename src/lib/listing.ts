@@ -6,6 +6,7 @@ import { matchesFilters, parseQuery } from "./query";
 import { sortEntries } from "./format";
 import { dirname } from "./path";
 import { isSettings, useActiveTab, useStore } from "./store";
+import { ignore } from "./log";
 
 interface Listing {
   path: string;
@@ -124,7 +125,7 @@ export function useDirectorySync() {
     // Per-child git badges belong to the old folder; the branch chip can stay until the new status lands.
     useListing.setState(({ git }) => ({ path, loading: true, error: null, git: git && { ...git, status: {} } }));
     void reload(path);
-    void api.watch(path).catch(() => {});
+    void api.watch(path).catch(ignore("watch"));
     const unlisten = listen("fs-change", () => void reload(path));
     return () => {
       void unlisten.then((f) => f());

@@ -9,6 +9,7 @@ import type { SortKey } from "../lib/format";
 import { basename, tildify } from "../lib/path";
 import { settingsPath } from "../lib/settingsFile";
 import { BLUR, FONT_SIZE, SETTINGS_KEYS, SURFACE_SAT, TINT, useStore, type SectionId } from "../lib/store";
+import { revealLog } from "../lib/log";
 import { attempt } from "../lib/toast";
 import { SECTIONS } from "./Sidebar";
 import { Button } from "./ui";
@@ -290,6 +291,9 @@ function Advanced() {
             <Button onClick={() => void attempt(() => openPath(file, editor))}>Edit</Button>
             <Button onClick={() => void attempt(() => revealItemInDir(file))}>Reveal</Button>
           </div>
+        </Row>
+        <Row label="Log file" hint="Errors and crashes from this and earlier runs.">
+          <Button onClick={() => void attempt(revealLog)}>Reveal</Button>
         </Row>
         <Row label="Reset all settings" hint="Tabs, pins and history stay.">
           <Button disabled={!changed} onClick={() => resetKeys(SETTINGS_KEYS)}>Reset</Button>

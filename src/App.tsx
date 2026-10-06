@@ -27,6 +27,7 @@ import { reload, useDirectorySync, useListing } from "./lib/listing";
 import { installMenuBar } from "./lib/menu";
 import { basename } from "./lib/path";
 import { isSettings, useActiveTab, useStore } from "./lib/store";
+import { ignore } from "./lib/log";
 
 // xterm is a large chunk only needed once the terminal is opened.
 const Terminal = lazy(() => import("./components/Terminal").then((m) => ({ default: m.Terminal })));
@@ -150,6 +151,6 @@ function useWindowTitle() {
   const path = useActiveTab()?.path;
   const home = useStore((s) => s.home);
   useEffect(() => {
-    if (path) void getCurrentWindow().setTitle(path === home ? "Home" : basename(path)).catch(() => {});
+    if (path) void getCurrentWindow().setTitle(path === home ? "Home" : basename(path)).catch(ignore("set title"));
   }, [path, home]);
 }
