@@ -236,6 +236,17 @@ const persistedTabs = (tabs: Tab[]) => {
   if (tabs !== tabsIn) [tabsIn, tabsOut] = [tabs, tabs.map((t) => ({ ...t, back: [], forward: [] }))];
   return tabsOut;
 };
+/** Upgrades stored state from older versions; `sanitize` then fills fields added since. */
+export function migrate(old: unknown, version: number, now = Date.now()) {
+  let s = old as { recent?: string[]; visits?: Visits };
+  if (version < 2) {
+    const { recent = [], ...rest } = s;
+    // Seed frecency from the old newest-first list.
+    s = { ...rest, visits: Object.fromEntries(recent.map((p, i) => [p, { count: 1, last: now - i }])) };
+  }
+  if (version < 3) s = { ...s, visits: mergeLegacyFrecency(s.visits ?? {}) };
+  return s;
+}
 const uid = () => crypto.randomUUID();
 const newTab = (path: string): Tab => ({ id: uid(), path, back: [], forward: [] });
 
@@ -403,17 +414,7 @@ export const useStore = create<State & Actions>()(
       name: "ponder",
       storage: storage as never,
       version: 3,
-      migrate: (old, version) => {
-        let s = old as { recent?: string[]; visits?: Visits };
-        if (version < 2) {
-          const { recent = [], ...rest } = s;
-          const now = Date.now();
-          // Seed frecency from the old newest-first list.
-          s = { ...rest, visits: Object.fromEntries(recent.map((p, i) => [p, { count: 1, last: now - i }])) };
-        }
-        if (version < 3) s = { ...s, visits: mergeLegacyFrecency(s.visits ?? {}) };
-        return s as never;
-      },
+      migrate: (old, version) => migrate(old, version) as never,
       merge: (persisted, current) => ({ ...current, ...sanitize(persisted, current) }),
       partialize: ({ tabs, activeId, showHidden, sort, previewOpen, sidebarWidth, pinned, visits, ...s }) => ({
         tabs: persistedTabs(tabs),
