@@ -19,7 +19,7 @@ export function TitleBar() {
       {/* Clears the traffic lights and lines tabs up with the content card. */}
       <div data-tauri-drag-region style={{ width: sidebarWidth }} className="shrink-0" />
 
-      <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-1">
+      <div data-tauri-drag-region role="tablist" className="flex min-w-0 flex-1 items-center gap-1">
         {tabs.map((t) => {
           const active = t.id === activeId;
           return (
