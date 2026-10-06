@@ -248,6 +248,18 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_pty::init())
         .plugin(tauri_plugin_drag::init())
+        // Size, position and full screen survive relaunches. Not decorations or
+        // visibility: the overlay title bar and glass are set up in code.
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED
+                        | tauri_plugin_window_state::StateFlags::FULLSCREEN,
+                )
+                .build(),
+        )
         .manage(watch::Watchers::default())
         .manage(search::Search::default());
 
