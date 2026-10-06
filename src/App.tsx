@@ -17,7 +17,8 @@ import { DragGhost } from "./components/DragGhost";
 import { useKeyboard } from "./lib/keyboard";
 import { useDirectorySync, useListing } from "./lib/listing";
 import { installMenuBar } from "./lib/menu";
-import { useStore } from "./lib/store";
+import { basename } from "./lib/path";
+import { useActiveTab, useStore } from "./lib/store";
 
 // xterm is a large chunk only needed once the terminal is opened.
 const Terminal = lazy(() => import("./components/Terminal").then((m) => ({ default: m.Terminal })));
@@ -42,6 +43,7 @@ export default function App() {
   }, []);
 
   useDirectorySync();
+  useWindowTitle();
   useKeyboard();
   useAppearance();
 
@@ -120,4 +122,13 @@ function Notice({ icon, title, detail, children }: { icon?: React.ReactNode; tit
       </div>
     </div>
   );
+}
+
+/** The title is hidden in the chrome but names the window in Mission Control, the Dock and the Window menu. */
+function useWindowTitle() {
+  const path = useActiveTab()?.path;
+  const home = useStore((s) => s.home);
+  useEffect(() => {
+    if (path) void getCurrentWindow().setTitle(path === home ? "Home" : basename(path)).catch(() => {});
+  }, [path, home]);
 }
