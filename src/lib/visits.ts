@@ -61,23 +61,3 @@ export const rankHits = <T extends { path: string; score: number }>(hits: T[], v
     .map((h) => ({ h, s: h.score + boost(visits[h.path], now) }))
     .sort((a, b) => b.s - a.s)
     .map((x) => x.h);
-
-const LEGACY_KEY = "ponder-frecency";
-
-/** Folds the old separate search-frecency store (`{ n, at }` per path) into the visit log, once. */
-export function mergeLegacyFrecency(visits: Visits): Visits {
-  let legacy: Record<string, { n: number; at: number }>;
-  try {
-    legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) ?? "{}");
-    localStorage.removeItem(LEGACY_KEY);
-  } catch {
-    return visits;
-  }
-  const next = { ...visits };
-  for (const [path, { n, at }] of Object.entries(legacy)) {
-    const v = next[path];
-    // Unknown kind: entries not already known as folders are treated as files.
-    next[path] = v ? { ...v, count: v.count + n, last: Math.max(v.last, at) } : { count: n, last: at, file: true };
-  }
-  return next;
-}

@@ -15,11 +15,9 @@ export function targetAt(x: number, y: number): DropTarget | null {
   return path ? { path, tabId: element?.dataset.dropTab } : null;
 }
 
-export function accepts(paths: string[], target: string) {
-  if (target === PIN_ZONE) return paths.length > 0;
-  return paths.some((path) => path !== target && !target.startsWith(path + "/") && dirname(path) !== target);
-}
+/** Paths that would actually move into `target`: not itself, an ancestor, or already there. */
+export const transferable = (paths: string[], target: string) =>
+  paths.filter((path) => path !== target && !target.startsWith(path + "/") && dirname(path) !== target);
 
-export function transferable(paths: string[], target: string) {
-  return paths.filter((path) => path !== target && !target.startsWith(path + "/") && dirname(path) !== target);
-}
+export const accepts = (paths: string[], target: string) =>
+  target === PIN_ZONE ? paths.length > 0 : transferable(paths, target).length > 0;

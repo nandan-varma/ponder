@@ -15,7 +15,7 @@ import { rowHeight, useStore } from "../lib/store";
 import { FileIcon } from "./FileIcon";
 import { GitBadge } from "./GitBadge";
 import { RenameInput } from "./RenameInput";
-import { Splitter, useSortSensors } from "./ui";
+import { Splitter, useFollowCursor, useSortSensors } from "./ui";
 
 export function ListView({ dropTarget }: { dropTarget: string | null }) {
   const entries = useListing((s) => s.entries);
@@ -41,23 +41,9 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
   // Cached row offsets were measured at the old height.
   useEffect(() => virtual.measure(), [row, virtual]);
 
-  // Keep the cursor visible as the keyboard moves it.
   const cursor = selection.at(-1);
-  useEffect(() => {
-    const i = entries.findIndex((e) => e.path === cursor);
-    if (i < 0) return;
-    // Keep focus with keyboard navigation, but leave search and rename inputs alone.
-    const focusedRow = scrollRef.current?.contains(document.activeElement) &&
-      document.activeElement?.getAttribute("role") === "option";
-    virtual.scrollToIndex(i, { align: "auto" });
-    if (!focusedRow || renaming) return;
-    const frame = requestAnimationFrame(() => {
-      const row = Array.from(scrollRef.current?.querySelectorAll<HTMLElement>("[role=option]") ?? [])
-        .find((el) => el.dataset.path === cursor);
-      row?.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [cursor, entries, virtual, renaming]);
+  const cursorIndex = entries.findIndex((e) => e.path === cursor);
+  useFollowCursor(scrollRef, cursor, cursorIndex, () => virtual.scrollToIndex(cursorIndex, { align: "auto" }), "option", !!renaming);
 
   // Memoized: the virtualizer re-renders this on every scroll frame.
   const selected = useMemo(() => new Set(selection), [selection]);

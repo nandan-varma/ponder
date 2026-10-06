@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { childToward, coalescedStorage, FONT_SIZE, migrate, PREVIEW_WIDTH, rowHeight, resizedWidth, sanitize, SIDEBAR_WIDTH, useStore } from "./store";
+import { childToward, coalescedStorage, FONT_SIZE, PREVIEW_WIDTH, rowHeight, resizedWidth, sanitize, SIDEBAR_WIDTH, useStore } from "./store";
 
 afterEach(() => vi.useRealTimers());
 
@@ -172,15 +172,6 @@ test("row height follows density and scales with text size", () => {
   expect(rowHeight("compact", 16)).toBe(30);
 });
 
-test("migrates the v1 recent list and the legacy search frecency into visits", () => {
-  localStorage.setItem("ponder-frecency", JSON.stringify({ "/a": { n: 2, at: 50 }, "/f.ts": { n: 1, at: 7 } }));
-  const s = migrate({ recent: ["/a", "/b"], pinned: ["/p"] }, 1, 100);
-  expect(s).toEqual({
-    pinned: ["/p"],
-    visits: { "/a": { count: 3, last: 100 }, "/b": { count: 1, last: 99 }, "/f.ts": { count: 1, last: 7, file: true } },
-  });
-  expect(localStorage.getItem("ponder-frecency")).toBeNull();
-});
 
 test("childToward finds the child on the way to a descendant", () => {
   expect(childToward("/a", "/a/b/c")).toBe("/a/b");

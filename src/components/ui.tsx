@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { glyphs } from "../lib/keys";
 
 /** Square ghost button used across the chrome. */
@@ -140,4 +140,31 @@ export function Splitter({
 /** dnd-kit sensors for sortable chrome: a small activation distance keeps plain clicks as clicks. */
 export function useSortSensors() {
   return useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+}
+
+/**
+ * Scrolls the item at `index` into view as the keyboard moves the cursor, and moves focus to it when
+ * focus was already on an item (`role`) in `scroller`, leaving search and rename inputs alone.
+ */
+export function useFollowCursor(
+  scroller: RefObject<HTMLElement | null>,
+  cursor: string | undefined,
+  index: number,
+  scrollTo: () => void,
+  role: string,
+  renaming: boolean,
+) {
+  useEffect(() => {
+    if (index < 0) return;
+    const focused = scroller.current?.contains(document.activeElement) && document.activeElement?.getAttribute("role") === role;
+    scrollTo();
+    if (!focused || renaming) return;
+    const frame = requestAnimationFrame(() =>
+      Array.from(scroller.current?.querySelectorAll<HTMLElement>(`[role=${role}]`) ?? [])
+        .find((el) => el.dataset.path === cursor)
+        ?.focus({ preventScroll: true }),
+    );
+    return () => cancelAnimationFrame(frame);
+    // Not on every listing refresh: only when the cursor or its position changes.
+  }, [cursor, index, renaming]);
 }

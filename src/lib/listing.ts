@@ -39,27 +39,28 @@ const visible = (all: Entry[]) => {
   return sortEntries(shown, sort, foldersFirst);
 };
 
-/** One load per folder at a time; calls during it share a single follow-up load. */
-const inflight = new Map<string, { run: Promise<void>; again?: Promise<void> }>();
-
-function start(path: string) {
-  const slot: { run: Promise<void>; again?: Promise<void> } = {
-    run: load(path).finally(() => inflight.get(path) === slot && inflight.delete(path)),
-  };
-  inflight.set(path, slot);
-  return slot.run;
-}
-
 /**
- * Reloads the listing; keeps the old entries on screen until the new ones land.
- * Bursts of fs-change events coalesce instead of queueing a listing per event,
- * and the returned promise still settles only after a load that began after the call.
+ * One run of `fn` per key at a time; calls during a run share a single follow-up run, so
+ * bursts coalesce while each caller still gets a result from a run that began after its call.
  */
-export function reload(path = useListing.getState().path): Promise<void> {
-  const slot = inflight.get(path);
-  if (!slot) return start(path);
-  return (slot.again ??= slot.run.then(() => start(path)));
+export function coalesced<T>(fn: (key: string) => Promise<T>) {
+  const slots = new Map<string, { run: Promise<T>; again?: Promise<T> }>();
+  const start = (key: string) => {
+    const slot: { run: Promise<T>; again?: Promise<T> } = {
+      run: fn(key).finally(() => slots.get(key) === slot && slots.delete(key)),
+    };
+    slots.set(key, slot);
+    return slot.run;
+  };
+  return (key: string): Promise<T> => {
+    const slot = slots.get(key);
+    return slot ? (slot.again ??= slot.run.then(() => start(key))) : start(key);
+  };
 }
+
+/** Reloads the listing; keeps the old entries on screen until the new ones land. */
+const reloadPath = coalesced((path) => load(path));
+export const reload = (path = useListing.getState().path) => reloadPath(path);
 
 const sameEntry = (a: Entry, b: Entry) => (Object.keys(a) as (keyof Entry)[]).every((k) => a[k] === b[k]);
 
@@ -73,26 +74,8 @@ export function reuseEntries(prev: Entry[], next: Entry[]): Entry[] {
   return merged.length === prev.length && merged.every((e, i) => e === prev[i]) ? prev : merged;
 }
 
-/**
- * Repository status can take seconds in huge repos. While one runs, bursts of reloads share
- * a single follow-up instead of queueing a status per change; the follow-up sees the latest state.
- */
-const gitPending = new Map<string, { run: Promise<GitInfo | null>; again?: Promise<GitInfo | null> }>();
-function gitInfo(path: string): Promise<GitInfo | null> {
-  const slot = gitPending.get(path);
-  if (slot) return (slot.again ??= slot.run.then(() => startGit(path)));
-  return startGit(path);
-}
-function startGit(path: string) {
-  const slot: { run: Promise<GitInfo | null>; again?: Promise<GitInfo | null> } = {
-    run: api
-      .gitInfo(path)
-      .catch(() => null)
-      .finally(() => gitPending.get(path) === slot && gitPending.delete(path)),
-  };
-  gitPending.set(path, slot);
-  return slot.run;
-}
+/** Repository status can take seconds in huge repos, so bursts of reloads share one follow-up too. */
+const gitInfo = coalesced((path) => api.gitInfo(path).catch(() => null));
 
 async function load(path: string) {
   // Git status can take a while in big repositories; the listing doesn't wait for it.

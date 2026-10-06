@@ -8,6 +8,7 @@ import { useStore, type Density } from "../lib/store";
 import { FileIcon } from "./FileIcon";
 import { GitBadge } from "./GitBadge";
 import { RenameInput } from "./RenameInput";
+import { useFollowCursor } from "./ui";
 
 const PAD = 12;
 
@@ -90,21 +91,10 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
   useEffect(() => virtual.measure(), [virtual, TILE_H]);
 
   const cursor = selection.at(-1);
-  useEffect(() => {
-    const i = entries.findIndex((e) => e.path === cursor);
-    if (i < 0 || marqueeActive.current) return;
-    // Keep focus with keyboard navigation, but leave search and rename inputs alone.
-    const focusedTile = scrollRef.current?.contains(document.activeElement) &&
-      document.activeElement?.getAttribute("role") === "gridcell";
-    virtual.scrollToIndex(Math.floor(i / columns), { align: "auto" });
-    if (!focusedTile || renaming) return;
-    const frame = requestAnimationFrame(() => {
-      const tile = Array.from(scrollRef.current?.querySelectorAll<HTMLElement>("[role=gridcell]") ?? [])
-        .find((el) => el.dataset.path === cursor);
-      tile?.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [cursor, entries, columns, virtual, renaming]);
+  const cursorIndex = entries.findIndex((e) => e.path === cursor);
+  // A marquee selects as it sweeps; it shouldn't scroll to each newly selected tile.
+  const cursorRow = marqueeActive.current || cursorIndex < 0 ? -1 : Math.floor(cursorIndex / columns);
+  useFollowCursor(scrollRef, cursor, cursorRow, () => virtual.scrollToIndex(cursorRow, { align: "auto" }), "gridcell", !!renaming);
 
   // Memoized: the virtualizer re-renders this on every scroll frame.
   const selected = useMemo(() => new Set(selection), [selection]);

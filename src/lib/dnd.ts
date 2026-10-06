@@ -32,36 +32,53 @@ export const useDrag = create<DragState | null>(() => null);
 
 const outside = (e: MouseEvent) => e.clientX <= 0 || e.clientY <= 0 || e.clientX >= innerWidth - 1 || e.clientY >= innerHeight - 1;
 
-export function startInternalDrag(paths: string[], e: MouseEvent) {
-  let springTimer: ReturnType<typeof setTimeout> | null = null;
-  let springTarget: DropTarget | null = null;
-  let openedFolder: string | null = null;
-  const clearSpring = () => {
-    if (springTimer) clearTimeout(springTimer);
-    springTimer = null;
-    springTarget = null;
+/**
+ * Spring-loaded folders: hovering a folder (or tab) during a drag opens it after a pause, and the
+ * opened folder stays the destination while the pointer is over its listing.
+ */
+function springLoader() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let hovered: DropTarget | null = null;
+  let opened: string | null = null;
+  const clear = () => {
+    clearTimeout(timer);
+    hovered = null;
   };
-  const update = (ev: MouseEvent) => {
-    const hit = targetAt(ev.clientX, ev.clientY);
-    const target = hit && accepts(paths, hit.path) ? hit.path : openedFolder === useListing.getState().path ? openedFolder : null;
-    useDrag.setState({ paths, x: ev.clientX, y: ev.clientY, copy: ev.altKey, target });
-    if (target !== springTarget?.path || hit?.tabId !== springTarget?.tabId) {
-      clearSpring();
-      if (target && target !== PIN_ZONE && (hit?.tabId || target !== useListing.getState().path)) {
-        springTarget = hit;
-        springTimer = setTimeout(() => {
-          springTimer = null;
-          openedFolder = target;
+  return {
+    clear,
+    reset() {
+      clear();
+      opened = null;
+    },
+    /** The drop destination for `paths` under `hit`, arming the spring when it changes. */
+    target(paths: string[], hit: DropTarget | null) {
+      const cwd = useListing.getState().path;
+      const target = hit && accepts(paths, hit.path) ? hit.path : opened === cwd ? opened : null;
+      if (target === hovered?.path && hit?.tabId === hovered?.tabId) return target;
+      clear();
+      if (target && target !== PIN_ZONE && (hit?.tabId || target !== cwd)) {
+        hovered = hit;
+        timer = setTimeout(() => {
+          opened = target;
           if (hit?.tabId) useStore.getState().selectTab(hit.tabId);
           else useStore.getState().navigate(target);
           // Keep the opened folder as the destination until the pointer moves.
           useDrag.setState((s) => s && { ...s, target });
         }, 700);
       }
-    }
+      return target;
+    },
+  };
+}
+
+export function startInternalDrag(paths: string[], e: MouseEvent) {
+  const spring = springLoader();
+  const update = (ev: MouseEvent) => {
+    const target = spring.target(paths, targetAt(ev.clientX, ev.clientY));
+    useDrag.setState({ paths, x: ev.clientX, y: ev.clientY, copy: ev.altKey, target });
   };
   const end = () => {
-    clearSpring();
+    spring.clear();
     window.removeEventListener("mousemove", move, true);
     document.removeEventListener("mouseleave", leave, true);
     window.removeEventListener("mouseup", up, true);
@@ -83,9 +100,7 @@ export function startInternalDrag(paths: string[], e: MouseEvent) {
     if (!ev.relatedTarget) handoff();
   };
   const up = (ev: MouseEvent) => {
-    const hit = targetAt(ev.clientX, ev.clientY);
-    const target = hit && accepts(paths, hit.path) ? hit.path
-      : openedFolder === useListing.getState().path ? openedFolder : null;
+    const target = spring.target(paths, targetAt(ev.clientX, ev.clientY));
     end();
     ev.preventDefault();
     if (target) void drop(paths, target, ev.altKey);
@@ -117,18 +132,10 @@ async function drop(paths: string[], target: string, copy: boolean) {
 /** Native Finder drops use the same destinations and spring opening as local drags. */
 export function listenForExternalDrops() {
   let paths: string[] = [];
-  let hover: DropTarget | null = null;
-  let openedFolder: string | null = null;
-  let springTimer: ReturnType<typeof setTimeout> | null = null;
-  const clearSpring = () => {
-    if (springTimer) clearTimeout(springTimer);
-    springTimer = null;
-    hover = null;
-  };
+  const spring = springLoader();
   const reset = () => {
-    clearSpring();
+    spring.reset();
     paths = [];
-    openedFolder = null;
     useDrag.setState(null, true);
   };
   const listen = getCurrentWebview().onDragDropEvent(({ payload }) => {
@@ -138,8 +145,7 @@ export function listenForExternalDrops() {
     const x = payload.position.x / devicePixelRatio;
     const y = payload.position.y / devicePixelRatio;
     const hit = targetAt(x, y);
-    const target = hit && accepts(paths, hit.path) ? hit.path
-      : openedFolder === useListing.getState().path ? openedFolder : null;
+    const target = spring.target(paths, hit);
     if (payload.type === "drop") {
       const destination = target ?? (hit ? null : useListing.getState().path);
       const dropped = payload.paths;
@@ -149,18 +155,6 @@ export function listenForExternalDrops() {
       return;
     }
     useDrag.setState({ paths: null, target, copy: true, x, y });
-    if (target === hover?.path && hit?.tabId === hover?.tabId) return;
-    clearSpring();
-    if (target && target !== PIN_ZONE && (hit?.tabId || target !== useListing.getState().path)) {
-      hover = hit;
-      springTimer = setTimeout(() => {
-        springTimer = null;
-        openedFolder = target;
-        if (hit?.tabId) useStore.getState().selectTab(hit.tabId);
-        else useStore.getState().navigate(target);
-        useDrag.setState((state) => state && { ...state, target });
-      }, 700);
-    }
   });
   return listen.then((unlisten) => () => { reset(); unlisten(); });
 }

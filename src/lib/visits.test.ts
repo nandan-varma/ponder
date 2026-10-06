@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boost, mergeLegacyFrecency, rankHits, rankRecents, recordVisit, type Visit } from "./visits";
+import { boost, rankHits, rankRecents, recordVisit, type Visit } from "./visits";
 
 const HOUR = 3_600_000;
 const now = 1_000 * HOUR;
@@ -55,12 +55,5 @@ describe("visits", () => {
     for (let i = 0; i < 4; i++) v = recordVisit(v, "/often.pdf", now, true);
     const ranked = rankHits([{ path: "/best.pdf", score: 100 }, { path: "/often.pdf", score: 90 }], v, now);
     expect(ranked.map((h) => h.path)).toEqual(["/often.pdf", "/best.pdf"]);
-  });
-
-  it("merges the legacy frecency store once", () => {
-    localStorage.setItem("ponder-frecency", JSON.stringify({ "/d": { n: 2, at: 5 }, "/f.md": { n: 3, at: 7 } }));
-    const v = mergeLegacyFrecency({ "/d": { count: 1, last: 9 } });
-    expect(v).toEqual({ "/d": { count: 3, last: 9 }, "/f.md": { count: 3, last: 7, file: true } });
-    expect(localStorage.getItem("ponder-frecency")).toBeNull();
   });
 });
