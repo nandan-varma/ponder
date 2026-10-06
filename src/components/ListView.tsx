@@ -213,6 +213,8 @@ function SortButton({ label, sortKey, className }: { label: string; sortKey?: So
   return (
     <button
       disabled={!sortKey}
+      // The header sits above a listbox, not in a table, so aria-sort has no valid host; the state goes in the name.
+      aria-label={active ? `${label}, sorted ${sort.asc ? "ascending" : "descending"}` : sortKey ? `Sort by ${label}` : label}
       onClick={() => sortKey && set({ sort: { key: sortKey, asc: active ? !sort.asc : sortKey === "name" || sortKey === "kind" || sortKey === "ext" } })}
       className={clsx("flex min-w-0 items-center gap-1 px-2 transition-colors enabled:hover:text-fg", className, active && "text-muted")}
     >
