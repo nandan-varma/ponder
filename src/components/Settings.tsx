@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Eye, FolderOpen, PanelLeft, RotateCcw, Settings2, TerminalSquare, X } from "lucide-react";
+import { Eye, FolderOpen, LifeBuoy, PanelLeft, RotateCcw, Settings2, TerminalSquare, X } from "lucide-react";
 import { useState } from "react";
 import { COLUMNS, COLUMN_IDS, DEFAULT_COLUMNS, toggleColumn } from "../lib/columns";
 import type { SortKey } from "../lib/format";
@@ -8,16 +8,13 @@ import { PREVIEW_WIDTH, SIDEBAR_WIDTH, useStore, type SectionId } from "../lib/s
 import { SECTIONS } from "./Sidebar";
 import { api } from "../lib/api";
 import { attempt } from "../lib/toast";
+import { Button, IconButton } from "./ui";
 
 const EDITORS = ["Visual Studio Code", "Cursor", "Zed"];
 
 /** Full content page, selected from the app sidebar. */
 export function Settings() {
   const close = () => useStore.getState().set({ settingsOpen: false });
-  return <Body close={close} />;
-}
-
-function Body({ close }: { close: () => void }) {
   const s = useStore();
   const [section, setSection] = useState<"appearance" | "files" | "sidebar" | "tools" | "access">("appearance");
   const custom = !EDITORS.includes(s.editor);
@@ -27,22 +24,23 @@ function Body({ close }: { close: () => void }) {
     { id: "files", label: "Files & views", icon: FolderOpen },
     { id: "sidebar", label: "Sidebar", icon: PanelLeft },
     { id: "tools", label: "Developer tools", icon: TerminalSquare },
-    { id: "access", label: "Access & help", icon: FolderOpen },
+    { id: "access", label: "Access & help", icon: LifeBuoy },
   ] as const;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    // App shortcuts are off while Settings is open, so esc is handled here; fields keep it for themselves.
+    <div className="flex h-full min-h-0 flex-col" onKeyDown={(e) => e.key === "Escape" && !(e.target as HTMLElement).matches("input:not([type=checkbox]):not([type=range]), select") && close()}>
       <header className="flex h-14 shrink-0 items-center glass-divider-bottom px-5">
         <Settings2 size={17} className="mr-2 text-muted" />
         <h2 className="flex-1 text-[15px] font-semibold">Settings</h2>
-        <button aria-label="Close" onClick={close} className="grid size-6 place-items-center rounded-md text-muted hover:bg-hover hover:text-fg">
-          <X size={13} />
-        </button>
+        <IconButton label="Close settings" shortcut="esc" onClick={close}>
+          <X size={14} />
+        </IconButton>
       </header>
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         <nav aria-label="Settings sections" className="flex shrink-0 gap-1 overflow-x-auto border-b border-stroke p-2 sm:w-48 sm:flex-col sm:border-b-0 sm:border-r sm:p-3">
           {navigation.map(({ id, label, icon: Icon }) => (
-            <button key={id} onClick={() => setSection(id)} aria-current={section === id ? "page" : undefined}
+            <button key={id} autoFocus={id === "appearance"} onClick={() => setSection(id)} aria-current={section === id ? "page" : undefined}
               className={clsx("flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] transition-colors", section === id ? "glass-sidebar-active text-fg" : "text-muted hover:bg-hover hover:text-fg")}>
               <Icon size={15} />{label}
             </button>
@@ -53,7 +51,7 @@ function Body({ close }: { close: () => void }) {
         <PageTitle title="Appearance" description="Choose how Ponder looks on your desktop." />
         <Group title="Window">
           <Row label="Theme" plain>
-            <Segmented value={s.appearance} options={{ system: "System", light: "Light", dark: "Dark" }} onChange={(appearance) => s.set({ appearance })} />
+            <Segmented label="Theme" value={s.appearance} options={{ system: "System", light: "Light", dark: "Dark" }} onChange={(appearance) => s.set({ appearance })} />
           </Row>
           <Row label="Glass blur">
             <Range value={s.blur} min={0} max={60} step={1} onChange={(blur) => s.set({ blur })} format={(v) => `${v}`} />
@@ -68,7 +66,7 @@ function Body({ close }: { close: () => void }) {
         <PageTitle title="Files & views" description="Set the default layout and how folders are listed." />
         <Group title="Browsing">
           <Row label="Default view" plain>
-            <Segmented value={s.defaultView} options={{ list: "List", grid: "Icons" }} onChange={(defaultView) => s.set({ defaultView, view: defaultView })} />
+            <Segmented label="Default view" value={s.defaultView} options={{ list: "List", grid: "Icons" }} onChange={(defaultView) => s.set({ defaultView, view: defaultView })} />
           </Row>
           <Row label="Show hidden files">
             <Switch checked={s.showHidden} onChange={(showHidden) => s.set({ showHidden })} />
@@ -151,9 +149,7 @@ function Body({ close }: { close: () => void }) {
         {s.hiddenPlaces.length > 0 && <Group title="Hidden places">
           {s.hiddenPlaces.map((p) => (
             <Row key={p} plain label={<span className="text-muted">Hidden: {basename(p) || p}</span>}>
-              <button onClick={() => s.set({ hiddenPlaces: s.hiddenPlaces.filter((x) => x !== p) })} className="rounded-md px-2 py-0.5 text-[12px] text-accent hover:bg-hover">
-                Show
-              </button>
+              <Button onClick={() => s.set({ hiddenPlaces: s.hiddenPlaces.filter((x) => x !== p) })}>Show</Button>
             </Row>
           ))}
         </Group>}
@@ -162,12 +158,12 @@ function Body({ close }: { close: () => void }) {
         <PageTitle title="Access & help" description="Manage macOS file access and revisit the first-run guide." />
         <Group title="File access">
           <Row label="Full Disk Access" hint="Optional. macOS may ask for individual folders when you open them." plain>
-            <button onClick={() => void attempt(api.openPrivacySettings)} className="rounded-md border border-stroke px-2 py-1 text-[12px] text-accent hover:bg-hover">Open System Settings</button>
+            <Button onClick={() => void attempt(api.openPrivacySettings)}>Open System Settings</Button>
           </Row>
         </Group>
         <Group title="Getting started">
           <Row label="Introduction" hint="Show the walkthrough again." plain>
-            <button onClick={() => { close(); s.set({ onboardingComplete: false }); }} className="rounded-md border border-stroke px-2 py-1 text-[12px] text-accent hover:bg-hover">Show guide</button>
+            <Button onClick={() => { close(); s.set({ onboardingComplete: false }); }}>Show guide</Button>
           </Row>
         </Group>
         </>}
@@ -203,7 +199,7 @@ function Row({ label, hint, plain, children }: { label: React.ReactNode; hint?: 
   );
 }
 
-function Segmented<T extends string>({ value, options, onChange }: { value: T; options: Record<T, string>; onChange: (v: T) => void }) {
+function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Record<T, string>; onChange: (v: T) => void }) {
   const keys = Object.keys(options) as T[];
   // Radio-group keys: arrows move the selection and focus together; only the checked option is tabbable.
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -216,7 +212,7 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
     (e.currentTarget.children[i] as HTMLElement | undefined)?.focus();
   };
   return (
-    <div role="radiogroup" onKeyDown={onKeyDown} className="flex rounded-lg bg-hover p-0.5">
+    <div role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className="flex rounded-lg bg-hover p-0.5">
       {keys.map((k) => (
         <button
           key={k}

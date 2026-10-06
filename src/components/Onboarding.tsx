@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useStore } from "../lib/store";
 import { attempt } from "../lib/toast";
+import { Button } from "./ui";
 import appIcon from "../../assets/icon.png";
 
 const steps = [
@@ -51,7 +52,7 @@ export function Onboarding() {
         <h1 id="welcome-title" className="text-2xl font-semibold tracking-tight">{current.title}</h1>
         <p className="mt-3 text-[14px] leading-6 text-muted">{current.description}</p>
         <div className="mt-3 min-h-10">
-          {step === 2 && <button type="button" onClick={() => void attempt(api.openPrivacySettings)} className="rounded-lg border border-stroke px-3 py-2 text-[12px] text-fg hover:bg-hover">Open Full Disk Access settings</button>}
+          {step === 2 && <Button onClick={() => void attempt(api.openPrivacySettings)}>Open Full Disk Access settings</Button>}
         </div>
         <div className="mt-auto flex items-center justify-between gap-4 pt-8">
           <div className="flex gap-1.5" aria-label={`Step ${step + 1} of ${steps.length}`}>
