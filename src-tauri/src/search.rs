@@ -18,7 +18,9 @@ const MAX_WALK: usize = 300_000;
 const CHUNK: usize = 20_000;
 /// Keystrokes within this window reuse the walked index instead of re-walking.
 const INDEX_TTL: Duration = Duration::from_secs(30);
-const SKIP_DIRS: &[&str] = &["node_modules", "target", "__pycache__", "DerivedData", "Pods"];
+/// Skipped even when hidden entries are walked; VCS internals are never useful hits.
+const SKIP_DIRS: &[&str] =
+    &[".git", ".jj", ".hg", ".svn", "node_modules", "target", "__pycache__", "DerivedData", "Pods"];
 const CONTENT_MIN_CHARS: usize = 3;
 const CONTENT_MAX_FILES: usize = 20_000;
 const CONTENT_MAX_SIZE: u64 = 2 * 1024 * 1024;
@@ -278,6 +280,11 @@ fn walk(walker: WalkParallel, root: &Path, tx: mpsc::Sender<Item>, quit: &Atomic
     });
 }
 
+/// Keeps files, in priority order, while their total size fits in `budget` bytes.
+fn within_budget(files: &mut Vec<&Item>, mut budget: u64) {
+    files.retain(|i| budget.checked_sub(i.size).map(|b| budget = b).is_some());
+}
+
 /// Greps file contents on every core, most likely files first. Returns false when cancelled.
 fn content(
     root: &Path,
@@ -295,8 +302,7 @@ fn content(
         items.iter().filter(|i| !i.is_dir && i.size > 0 && i.size <= CONTENT_MAX_SIZE && filters.accepts(i)).collect();
     files.sort_by_key(|i| -i.prior);
     files.truncate(CONTENT_MAX_FILES);
-    let mut budget = CONTENT_MAX_BYTES;
-    files.retain(|i| budget.checked_sub(i.size).map(|b| budget = b).is_some());
+    within_budget(&mut files, CONTENT_MAX_BYTES);
 
     // Workers claim files in priority order and send each file's hits; this thread batches and emits.
     let (next, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
@@ -376,10 +382,21 @@ mod tests {
     }
 
     #[test]
+    fn content_budget_keeps_files_that_fit() {
+        let item = |size| Item { rel: String::new(), is_dir: false, prior: 0, size, age: 0 };
+        let items = [item(60), item(50), item(30), item(10)];
+        let mut files: Vec<&Item> = items.iter().collect();
+        within_budget(&mut files, 100);
+        assert_eq!(files.iter().map(|i| i.size).collect::<Vec<_>>(), [60, 30, 10]);
+    }
+
+    #[test]
     fn hidden_entries_follow_the_filter() {
         let d = tempfile::tempdir().unwrap();
         fs::create_dir(d.path().join(".cfg")).unwrap();
         fs::write(d.path().join(".cfg/app.toml"), "").unwrap();
+        fs::create_dir(d.path().join(".git")).unwrap();
+        fs::write(d.path().join(".git/app.toml"), "").unwrap();
         let s = Search::default();
         assert!(names(&collect(d.path(), "app", &s)).is_empty());
         let shown = Filters { hidden: true, ..Filters::default() };

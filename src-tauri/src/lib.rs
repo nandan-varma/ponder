@@ -388,8 +388,10 @@ fn icon_response(
         Some(png)
     });
     match png {
+        // The Open With menu fetch()es icons cross-origin from the app page, so CORS must allow it.
         Some(png) => Response::builder()
             .header("Content-Type", "image/png")
+            .header("Access-Control-Allow-Origin", "*")
             .header("Cache-Control", "max-age=3600")
             .body(png.to_vec()),
         None => Response::builder().status(StatusCode::NOT_FOUND).body(vec![]),
