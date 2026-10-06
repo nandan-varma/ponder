@@ -9,12 +9,32 @@ import { tildify } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
 import { useStore } from "../lib/store";
 import { toast } from "../lib/toast";
+import { Splitter } from "./ui";
 
-// Transparent so the terminal sits on the same glass as the card.
-const LIGHT: ITheme = { background: "#00000000", foreground: "#23232a", cursor: "#2d7ff9", selectionBackground: "#2d7ff940" };
-const DARK: ITheme = { background: "#00000000", foreground: "#e9e9ee", cursor: "#5aa2fb", selectionBackground: "#5aa2fb40" };
 const dark = window.matchMedia("(prefers-color-scheme: dark)");
 
+/** A theme token resolved to the rgb() string xterm can parse. */
+function token(name: string) {
+  const probe = document.createElement("span");
+  probe.style.color = `var(${name})`;
+  document.body.append(probe);
+  const color = getComputedStyle(probe).color;
+  probe.remove();
+  return color;
+}
+
+/** Built from the theme tokens, so it follows light/dark; transparent so the terminal sits on the card's glass. */
+function theme(): ITheme {
+  const accent = token("--color-accent");
+  return {
+    background: "#00000000",
+    foreground: token("--color-fg"),
+    cursor: accent,
+    selectionBackground: accent.replace("rgb(", "rgba(").replace(")", ", 0.25)"),
+  };
+}
+
+const clampHeight = (h: number) => Math.min(window.innerHeight - 200, Math.max(120, h));
 const quote = (p: string) => `'${p.replaceAll("'", `'\\''`)}'`;
 
 /** Built-in shell. Starts in the current folder; "cd here" follows the browser. */
@@ -35,7 +55,7 @@ export function Terminal() {
       allowProposedApi: true,
       macOptionIsMeta: true,
       allowTransparency: true,
-      theme: dark.matches ? DARK : LIGHT,
+      theme: theme(),
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -64,7 +84,7 @@ export function Terminal() {
 
     const ro = new ResizeObserver(() => fit.fit());
     ro.observe(host.current!);
-    const onScheme = () => (term.options.theme = dark.matches ? DARK : LIGHT);
+    const onScheme = () => (term.options.theme = theme());
     dark.addEventListener("change", onScheme);
     const unsub = useStore.subscribe((s, prev) => {
       if (s.terminalFontSize !== prev.terminalFontSize) {
@@ -93,16 +113,22 @@ export function Terminal() {
 
   return (
     <section style={{ height }} className="relative flex shrink-0 flex-col glass-divider-top">
-      <div
+      <Splitter
+        label="Resize terminal"
+        horizontal
+        value={height}
+        min={120}
+        max={window.innerHeight - 200}
+        onStep={(d) => setHeight(clampHeight(height - d))}
         className="absolute inset-x-0 -top-1 z-10 h-2 cursor-row-resize"
         onMouseDown={(e) => {
           e.preventDefault();
           const startY = e.clientY;
           const startH = height;
-          trackMouse((ev) => setHeight(Math.min(window.innerHeight - 200, Math.max(120, startH + startY - ev.clientY))));
+          trackMouse((ev) => setHeight(clampHeight(startH + startY - ev.clientY)));
         }}
       />
-      <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-[11px] text-muted">
+      <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-caption text-muted">
         <span className="font-medium text-fg">Terminal</span>
         <span className="truncate font-mono">{tildify(cwd, home)}</span>
         <div className="flex-1" />

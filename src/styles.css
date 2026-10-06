@@ -9,6 +9,21 @@
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
 
+  /* Type scale: every size follows the Text size setting through --ui-scale. */
+  --text-2xs: calc(10px * var(--ui-scale, 1));
+  --text-2xs--line-height: 1.4;
+  --text-caption: calc(11px * var(--ui-scale, 1));
+  --text-caption--line-height: 1.4;
+  --text-xs: calc(12px * var(--ui-scale, 1));
+  --text-body: calc(13px * var(--ui-scale, 1));
+  --text-body--line-height: 1.4;
+  --text-sm: calc(14px * var(--ui-scale, 1));
+  --text-title: calc(15px * var(--ui-scale, 1));
+  --text-title--line-height: 1.35;
+  --text-xl: calc(20px * var(--ui-scale, 1));
+  --text-2xl: calc(24px * var(--ui-scale, 1));
+  --text-5xl: calc(48px * var(--ui-scale, 1));
+
   --color-base: hsl(var(--hue) var(--sat) var(--base-l));
   --color-fg: hsl(var(--hue) var(--sat) var(--fg-l));
   --color-muted: color-mix(in srgb, var(--color-fg) 66%, transparent);

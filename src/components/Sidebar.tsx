@@ -13,6 +13,7 @@ import { trackMouse } from "../lib/pointer";
 import { rankRecents } from "../lib/visits";
 import { resizedWidth, sidebarCss, SIDEBAR_WIDTH, useActiveTab, useStore, type SectionId } from "../lib/store";
 import { attempt, toast } from "../lib/toast";
+import { Splitter } from "./ui";
 
 const ICONS: Record<string, LucideIcon> = {
   home: House,
@@ -129,7 +130,7 @@ export function Sidebar({ dropTarget }: { dropTarget: string | null }) {
       <div className="glass-divider-top mx-2 mb-2 pt-2">
         <button type="button" onClick={() => s.set({ settingsOpen: true })}
           aria-current={settingsOpen ? "page" : undefined}
-          className={clsx("flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px]", settingsOpen ? "glass-sidebar-active text-fg" : "border border-transparent text-muted hover:bg-hover hover:text-fg")}
+          className={clsx("flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-body", settingsOpen ? "glass-sidebar-active text-fg" : "border border-transparent text-muted hover:bg-hover hover:text-fg")}
         ><Settings2 size={16} />Settings</button>
       </div>
       <Resizer />
@@ -207,7 +208,7 @@ function Section({
           e.preventDefault();
           void sectionMenu(id);
         }}
-        className="group flex h-6 w-full items-center gap-1 rounded-md px-2.5 text-[11px] font-medium text-faint hover:text-muted"
+        className="group flex h-6 w-full items-center gap-1 rounded-md px-2.5 text-caption font-medium text-faint hover:text-muted"
       >
         <span>{SECTIONS[id]}</span>
         <span className="ml-1 h-px flex-1 bg-stroke" />
@@ -220,7 +221,7 @@ function Section({
               <Row key={item.path} section={id} item={item} active={current === item.path} dropping={dropTarget === item.path} />
             ))}
             {id === "pinned" && dropTarget === PIN_ZONE && (
-              <div className="flex h-[30px] items-center gap-2.5 rounded-lg border border-dashed border-accent/60 px-2.5 text-[12px] text-accent">
+              <div className="flex h-[30px] items-center gap-2.5 rounded-lg border border-dashed border-accent/60 px-2.5 text-xs text-accent">
                 <Pin size={13} /> Drop to pin
               </div>
             )}
@@ -258,7 +259,7 @@ function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dro
         void itemMenu(section, path);
       }}
       className={clsx(
-        "group flex h-[32px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-[background-color,box-shadow,color] duration-150",
+        "group flex h-[32px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-body transition-[background-color,box-shadow,color] duration-150",
         active ? "glass-sidebar-active text-fg" : "border border-transparent text-muted hover:bg-hover hover:text-fg",
         dropping && "bg-accent-soft text-fg ring-1 ring-accent/60",
         isDragging && "relative z-10 bg-raised shadow-lg",
@@ -302,8 +303,14 @@ function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dro
 
 function Resizer() {
   const set = useStore((s) => s.set);
+  const width = useStore((s) => s.sidebarWidth);
+  const clamp = (w: number) => Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, w));
   return (
-    <div
+    <Splitter
+      label="Resize sidebar"
+      value={width}
+      {...SIDEBAR_WIDTH}
+      onStep={(d) => set({ sidebarWidth: clamp(width + d) })}
       className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize"
       onMouseDown={(e) => {
         e.preventDefault();

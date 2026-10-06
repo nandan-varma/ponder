@@ -1,8 +1,8 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Code2, Copy, Eye, Folder, SquareArrowOutUpRight } from "lucide-react";
+import { Code2, Copy, Eye, Folder, LoaderCircle, SquareArrowOutUpRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { run } from "../lib/commands";
-import { IconButton } from "./ui";
+import { IconButton, Splitter } from "./ui";
 import { assetUrl, api, isDir, type ArchiveListing, type Entry, type TextPreview } from "../lib/api";
 import { formatDate, formatSize, kindLabel } from "../lib/format";
 import { useListing } from "../lib/listing";
@@ -81,8 +81,14 @@ export function Preview() {
 
 function Resizer() {
   const set = useStore((s) => s.set);
+  const width = useStore((s) => s.previewWidth);
+  const clamp = (w: number) => Math.min(PREVIEW_WIDTH.max, Math.max(PREVIEW_WIDTH.min, w));
   return (
-    <div
+    <Splitter
+      label="Resize preview"
+      value={width}
+      {...PREVIEW_WIDTH}
+      onStep={(d) => set({ previewWidth: clamp(width - d) })}
       className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize"
       onMouseDown={(e) => {
         e.preventDefault();
@@ -117,7 +123,7 @@ function EntryPreview({ entry }: { entry: Entry }) {
       </div>
       <dl className="shrink-0 space-y-1.5 border-t border-stroke px-4 pt-3 pb-4 text-xs">
         <div className="mb-3 flex items-center gap-1">
-          <div className="min-w-0 flex-1 truncate text-[13px] font-semibold select-text" title={entry.name}>
+          <div className="min-w-0 flex-1 truncate text-body font-semibold select-text" title={entry.name}>
             {entry.name}
           </div>
           <IconButton label="Quick Look" shortcut="space" onClick={() => run("file.quicklook")}>
@@ -148,8 +154,17 @@ function Meta({ label, value, mono }: { label: string; value: string; mono?: boo
   return (
     <div className="flex gap-3">
       <dt className="w-16 shrink-0 text-faint">{label}</dt>
-      <dd className={`min-w-0 break-all text-muted select-text ${mono ? "font-mono text-[11px]" : ""}`}>{value}</dd>
+      <dd className={`min-w-0 break-all text-muted select-text ${mono ? "font-mono text-caption" : ""}`}>{value}</dd>
     </div>
+  );
+}
+
+/** Shown only if loading outlasts a short delay, so fast reads don't flash. */
+function Loading() {
+  return (
+    <Centered>
+      <LoaderCircle size={16} className="text-faint [animation:fade_150ms_ease-out_250ms_both,spin_1s_linear_infinite]" aria-label="Loading preview" />
+    </Centered>
   );
 }
 
@@ -160,7 +175,7 @@ function Centered({ children }: { children: React.ReactNode }) {
 /** A sticky strip above a preview: what it is on the left, actions on the right. */
 function Bar({ children, copy }: { children: React.ReactNode; copy?: string }) {
   return (
-    <div className="sticky top-0 z-10 flex h-7 items-center gap-2 border-b border-stroke bg-chrome px-3 text-[11px] text-faint backdrop-blur-xl">
+    <div className="sticky top-0 z-10 flex h-7 items-center gap-2 border-b border-stroke bg-chrome px-3 text-caption text-faint backdrop-blur-xl">
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {copy !== undefined && (
         <button
@@ -219,7 +234,7 @@ function TextOrBinary({ entry, ext }: { entry: Entry; ext: string }) {
     () => (entry.size > 20_000_000 ? Promise.resolve(null) : api.readText(entry.path, TEXT_MAX)),
     [entry.path, entry.size],
   );
-  if (text === undefined) return null;
+  if (text === undefined) return <Loading />;
   if (text === null) return <Hex entry={entry} />;
   if (!text.truncated && (ext === "csv" || ext === "tsv")) return <Table text={text.text} sep={ext === "tsv" ? "\t" : ","} />;
   return <Code text={text} name={ext || entry.name} />;
@@ -251,7 +266,7 @@ function Code({ text, name }: { text: TextPreview; name: string }) {
       </Bar>
       <div
         style={{ "--gutter": `${digits + 2}ch` } as React.CSSProperties}
-        className="px-3 py-2 font-mono text-[11px] leading-[1.6] select-text [&_code]:[counter-reset:line] [&_pre]:!bg-transparent [&_.line]:relative [&_.line]:block [&_.line]:min-h-[1.6em] [&_.line]:pl-[var(--gutter)] [&_.line]:break-words [&_.line]:whitespace-pre-wrap [&_.line]:before:absolute [&_.line]:before:left-0 [&_.line]:before:w-[calc(var(--gutter)-1ch)] [&_.line]:before:pr-[1ch] [&_.line]:before:text-right [&_.line]:before:text-faint [&_.line]:before:select-none [&_.line]:before:[content:counter(line)] [&_.line]:before:[counter-increment:line]"
+        className="px-3 py-2 font-mono text-caption leading-[1.6] select-text [&_code]:[counter-reset:line] [&_pre]:!bg-transparent [&_.line]:relative [&_.line]:block [&_.line]:min-h-[1.6em] [&_.line]:pl-[var(--gutter)] [&_.line]:break-words [&_.line]:whitespace-pre-wrap [&_.line]:before:absolute [&_.line]:before:left-0 [&_.line]:before:w-[calc(var(--gutter)-1ch)] [&_.line]:before:pr-[1ch] [&_.line]:before:text-right [&_.line]:before:text-faint [&_.line]:before:select-none [&_.line]:before:[content:counter(line)] [&_.line]:before:[counter-increment:line]"
       >
         {html ? (
           <div dangerouslySetInnerHTML={{ __html: html }} />
@@ -279,7 +294,7 @@ function Table({ text, sep }: { text: string; sep: string }) {
       <Bar copy={text}>
         {sep === "\t" ? "TSV" : "CSV"} · {head.length} columns · {rows.length === TABLE_ROWS ? `first ${TABLE_ROWS}` : rows.length} rows
       </Bar>
-      <table className="w-max min-w-full border-collapse text-[11px] select-text">
+      <table className="w-max min-w-full border-collapse text-caption select-text">
         <thead>
           <tr>
             {head.map((h, i) => (
@@ -318,7 +333,7 @@ function Hex({ entry }: { entry: Entry }) {
       <Bar>
         Binary · first {formatSize(bytes.length)}
       </Bar>
-      <div className="px-3 py-2 font-mono text-[10.5px] leading-[1.6] whitespace-pre select-text">
+      <div className="px-3 py-2 font-mono text-2xs leading-[1.6] whitespace-pre select-text">
         {hexRows(bytes).map((r) => (
           <div key={r.offset}>
             <span className="text-faint select-none">{r.offset}  </span>
@@ -361,7 +376,7 @@ function FontSample({ entry }: { entry: Entry }) {
 
 function Archive({ entry }: { entry: Entry }) {
   const list = useAsync<ArchiveListing>(() => api.listArchive(entry.path), [entry.path]);
-  if (list === undefined) return null;
+  if (list === undefined) return <Loading />;
   if (!list)
     return (
       <Centered>
@@ -375,7 +390,7 @@ function Archive({ entry }: { entry: Entry }) {
       <Bar>
         {list.truncated ? `first ${list.entries.length}` : files.length.toLocaleString()} files · {formatSize(total)} uncompressed
       </Bar>
-      <ul className="px-3 py-1.5 text-[11px]">
+      <ul className="px-3 py-1.5 text-caption">
         {list.entries.map((e) => (
           <li key={e.name} className="flex gap-2 py-px">
             <span className={`min-w-0 flex-1 truncate font-mono ${e.isDir ? "text-faint" : "text-muted"}`} title={e.name}>
@@ -399,6 +414,8 @@ function FolderSummary({ entry }: { entry: Entry }) {
     <Centered>
       <div className="flex flex-col items-center gap-3 text-center">
         <FileIcon entry={entry} size={128} />
+        {list === undefined && <LoaderCircle size={14} className="text-faint [animation:fade_150ms_ease-out_250ms_both,spin_1s_linear_infinite]" aria-label="Loading folder" />}
+        {list === null && <div className="text-xs text-faint">Can’t read this folder</div>}
         {list && (
           <div className="space-y-0.5 text-xs text-muted">
             <div>

@@ -4,14 +4,22 @@ import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "rea
 import { isDir, type Entry, type GitStatus } from "../lib/api";
 import { useListing } from "../lib/listing";
 import { backgroundContextMenu, itemContextMenu, itemMouseDown } from "../lib/pointer";
-import { useStore } from "../lib/store";
+import { useStore, type Density } from "../lib/store";
 import { FileIcon } from "./FileIcon";
 import { GitBadge } from "./GitBadge";
 import { RenameInput } from "./RenameInput";
 
-const TILE_W = 108;
-const TILE_H = 112;
 const PAD = 12;
+
+type TileSize = { w: number; h: number; box: number; icon: number };
+
+/** Tile geometry from Density, widened and heightened with the text size so two-line names still fit. */
+function tileSize(density: Density, fontSize: number): TileSize {
+  const scale = fontSize / 13;
+  const [w, box, icon] = density === "compact" ? [92, 60, 48] : [108, 72, 56];
+  // pt-2 + gap-1.5 + two lines of text-xs at leading 1.35.
+  return { w: Math.round(w * Math.max(1, scale)), h: Math.round(box + 8 + 6 + 2 * 12 * scale * 1.35), box, icon };
+}
 
 export function GridView({ dropTarget }: { dropTarget: string | null }) {
   const entries = useListing((s) => s.entries);
@@ -23,6 +31,10 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
   const [columns, setColumns] = useState(1);
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const marqueeActive = useRef(false);
+  const density = useStore((s) => s.density);
+  const fontSize = useStore((s) => s.fontSize);
+  const tile = useMemo(() => tileSize(density, fontSize), [density, fontSize]);
+  const { w: TILE_W, h: TILE_H } = tile;
 
   const onBackgroundMouseDown = (e: MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest("[data-path]")) return;
@@ -61,7 +73,7 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
     const ro = new ResizeObserver(() => setColumns(Math.max(1, Math.floor((el.clientWidth - PAD * 2) / TILE_W))));
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [TILE_W]);
   useEffect(() => useStore.getState().set({ gridColumns: columns }), [columns]);
 
   const rows = Math.ceil(entries.length / columns);
@@ -74,6 +86,8 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
     paddingStart: PAD,
     paddingEnd: PAD,
   });
+  // Rows were measured at the old tile height.
+  useEffect(() => virtual.measure(), [virtual, TILE_H]);
 
   const cursor = selection.at(-1);
   useEffect(() => {
@@ -121,6 +135,7 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
               <Tile
                 key={entry.path}
                 entry={entry}
+                size={tile}
                 selected={selected.has(entry.path)}
                 tabbable={entry.path === cursor || (!cursor && v.index === 0 && column === 0)}
                 column={column + 1}
@@ -139,6 +154,7 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
 
 const Tile = memo(function Tile({
   entry,
+  size,
   selected,
   tabbable,
   column,
@@ -148,6 +164,7 @@ const Tile = memo(function Tile({
   git,
 }: {
   entry: Entry;
+  size: TileSize;
   selected: boolean;
   tabbable: boolean;
   column: number;
@@ -171,17 +188,18 @@ const Tile = memo(function Tile({
       data-drop={folder ? entry.path : undefined}
       onMouseDown={(e) => itemMouseDown(e, entry)}
       onContextMenu={(e) => itemContextMenu(e, entry)}
-      style={{ width: TILE_W }}
+      style={{ width: size.w }}
       className={clsx("group flex flex-col items-center gap-1.5 px-1 pt-2", dimmed && "opacity-45")}
     >
       <div
+        style={{ width: size.box, height: size.box }}
         className={clsx(
-          "relative grid size-[72px] place-items-center rounded-xl transition-colors duration-150",
+          "relative grid place-items-center rounded-xl transition-colors duration-150",
           selected ? "glass-file-selected" : "border border-transparent group-hover:bg-hover",
           dropping && "bg-accent-soft ring-1 ring-accent",
         )}
       >
-        <FileIcon entry={entry} size={56} thumbnail />
+        <FileIcon entry={entry} size={size.icon} thumbnail />
         {git && (
           <span className="absolute top-1 right-1 grid min-w-4 place-items-center rounded-full bg-popover px-1 py-px shadow-sm">
             <GitBadge status={git} folder={false} />

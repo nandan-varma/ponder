@@ -17,7 +17,7 @@ export function StatusBar() {
   const bytes = files.reduce((n, e) => n + e.size, 0);
 
   return (
-    <footer className="flex h-7 shrink-0 items-center gap-3 glass-divider-top px-3.5 text-[11px] text-faint tabular-nums">
+    <footer className="flex h-7 shrink-0 items-center gap-3 glass-divider-top px-3.5 text-caption text-faint tabular-nums">
       <span>
         {selection.length ? `${selection.length} of ${entries.length} selected` : `${entries.length} items`}
         {files.length > 0 && ` · ${formatSize(bytes)}`}

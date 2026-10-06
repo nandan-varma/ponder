@@ -35,9 +35,9 @@ export function TitleBar() {
       {/* Clears the traffic lights and lines tabs up with the content card. */}
       <div data-tauri-drag-region style={{ width: sidebarWidth }} className="shrink-0" />
 
-      <div data-tauri-drag-region role="tablist" aria-label="Tabs" className="flex min-w-0 flex-1 items-center gap-1">
+      <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-1">
         {/* Tabs shrink to a readable minimum, then scroll. */}
-        <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div role="tablist" aria-label="Tabs" className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
             <SortableContext items={tabs.map((t) => t.id)} strategy={horizontalListSortingStrategy}>
               {tabs.map((t) => (
@@ -109,13 +109,15 @@ function TabItem({ tab: t, active, closable, label, dropping }: { tab: Tab; acti
       <span className="truncate">{label}</span>
       {closable && (
         <button
+          // Not a tab stop: a tab holds no focusable children; ⌘W and the context menu close it from the keyboard.
+          tabIndex={-1}
           aria-label={`Close ${label}`}
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => {
             e.stopPropagation();
             closeTab(t.id);
           }}
-          className="absolute right-1 grid size-5 place-items-center rounded-md text-faint opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-hover hover:text-fg"
+          className="absolute right-1 grid size-5 place-items-center rounded-md text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-fg"
         >
           <X size={11} />
         </button>
