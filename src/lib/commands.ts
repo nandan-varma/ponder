@@ -6,6 +6,7 @@ import { api, isDir, type Entry } from "./api";
 import { useBatchRename } from "./batchRename";
 import { repoRelative } from "./git";
 import { reload, useListing } from "./listing";
+import type { SortKey } from "./format";
 import { basename, dirname } from "./path";
 import { useStore } from "./store";
 import { attempt, toast } from "./toast";
@@ -115,6 +116,12 @@ async function discard() {
   if (ok) await gitAction(api.gitDiscard);
 }
 
+/** Sorts by `key`; choosing the current key again flips the direction. */
+const sortBy = (key: SortKey) => () => {
+  const { sort, set } = st();
+  set({ sort: { key, asc: sort.key === key ? !sort.asc : key === "name" || key === "kind" } });
+};
+
 const goTo = (dir: () => Promise<string>) => async () => st().navigate(await dir());
 
 export const commands: Command[] = [
@@ -140,6 +147,14 @@ export const commands: Command[] = [
     shortcut: "mod+f",
     alt: ["mod+p", "/"],
     run: () => document.querySelector<HTMLInputElement>("#search")?.focus(),
+  },
+  {
+    id: "go.repoRoot",
+    title: "Repository Root",
+    group: "Go",
+    shortcut: "mod+shift+r",
+    enabled: () => git() !== null && git()!.root !== cwd(),
+    run: () => st().navigate(git()!.root),
   },
   {
     id: "go.pin",
@@ -297,6 +312,17 @@ export const commands: Command[] = [
     },
   },
   {
+    id: "edit.copyName",
+    title: "Copy Name",
+    group: "Edit",
+    shortcut: "ctrl+mod+c",
+    run: async () => {
+      const names = (selected().length ? selected() : [cwd()]).map(basename);
+      await writeText(names.join("\n"));
+      toast(names.length === 1 ? `Copied ${names[0]}` : `Copied ${names.length} names`);
+    },
+  },
+  {
     id: "edit.selectAll",
     title: "Select All",
     group: "Edit",
@@ -310,6 +336,10 @@ export const commands: Command[] = [
   { id: "view.hidden", title: "Toggle Hidden Files", group: "View", shortcut: "mod+shift+.", run: () => st().toggle("showHidden") },
   { id: "view.preview", title: "Toggle Preview", group: "View", shortcut: "mod+shift+p", alt: ["mod+i"], run: () => st().toggle("previewOpen") },
   { id: "view.terminal", title: "Toggle Terminal", group: "View", shortcut: "ctrl+`", alt: ["mod+j"], run: () => st().toggle("terminalOpen") },
+  { id: "view.sortName", title: "Sort by Name", group: "View", shortcut: "ctrl+alt+mod+1", run: sortBy("name") },
+  { id: "view.sortKind", title: "Sort by Kind", group: "View", shortcut: "ctrl+alt+mod+2", run: sortBy("kind") },
+  { id: "view.sortModified", title: "Sort by Date Modified", group: "View", shortcut: "ctrl+alt+mod+3", run: sortBy("modified") },
+  { id: "view.sortSize", title: "Sort by Size", group: "View", shortcut: "ctrl+alt+mod+4", run: sortBy("size") },
   { id: "view.reload", title: "Reload", group: "View", shortcut: "mod+r", run: () => reload() },
 
   // Git
@@ -346,7 +376,7 @@ export const commands: Command[] = [
   { id: "open.vscode", title: "Open in VS Code", group: "Open", run: openIn("Visual Studio Code") },
   { id: "open.cursor", title: "Open in Cursor", group: "Open", run: openIn("Cursor") },
   { id: "open.zed", title: "Open in Zed", group: "Open", run: openIn("Zed") },
-  { id: "open.terminal", title: "Open in Terminal", group: "Open", run: () => attempt(() => openPath(cwd(), "Terminal")) },
+  { id: "open.terminal", title: "Open in Terminal", group: "Open", shortcut: "alt+mod+t", run: () => attempt(() => openPath(cwd(), "Terminal")) },
   {
     id: "open.finder",
     title: "Reveal in Finder",
