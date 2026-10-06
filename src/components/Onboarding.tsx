@@ -1,9 +1,9 @@
 import { ArrowRight, Command, FolderOpen, HardDrive, Search, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { api } from "../lib/api";
 import { useStore } from "../lib/store";
 import { attempt } from "../lib/toast";
-import { Button } from "./ui";
+import { Button, Sheet } from "./ui";
 import appIcon from "../../assets/icon.png";
 
 const steps = [
@@ -33,19 +33,17 @@ export function Onboarding() {
   const complete = useStore((s) => s.onboardingComplete);
   const home = useStore((s) => s.home);
   const [step, setStep] = useState(0);
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (!complete && home) ref.current?.showModal();
-    else ref.current?.close();
-  }, [complete, home]);
-  if (complete || !home) return null;
+  const open = !complete && !!home;
   const current = steps[step]!;
   const Icon = current.icon;
-  const finish = () => useStore.getState().set({ onboardingComplete: true });
+  const finish = () => {
+    setStep(0);
+    useStore.getState().set({ onboardingComplete: true });
+  };
 
   return (
-    <dialog ref={ref} onClose={finish} aria-labelledby="welcome-title" className="m-auto h-[500px] max-h-[calc(100vh-40px)] w-[calc(100vw-40px)] max-w-lg overflow-y-auto rounded-2xl border border-stroke bg-popover p-8 text-fg shadow-2xl backdrop:bg-black/35 open:[animation:rise_220ms_ease-out]">
-      <section className="flex min-h-full flex-col">
+    <Sheet open={open} onCancel={finish} label="Getting started with Ponder" className="h-[500px] max-h-[calc(100vh-40px)] w-lg overflow-y-auto">
+      {open && <section className="flex min-h-full flex-col p-8">
         <button type="button" onClick={finish} aria-label="Skip introduction" className="absolute right-4 top-4 rounded-lg p-1.5 text-muted hover:bg-hover hover:text-fg"><X size={16} /></button>
         <div className="mb-7 flex items-center gap-3 text-[13px] font-medium text-muted"><img src={appIcon} alt="" className="size-9 rounded-lg" /> Ponder <span className="text-faint">/</span> Getting started</div>
         <div className="mb-6 flex size-14 items-center justify-center rounded-2xl bg-accent-soft text-accent"><Icon size={27} strokeWidth={1.7} /></div>
@@ -55,7 +53,7 @@ export function Onboarding() {
           {step === 2 && <Button onClick={() => void attempt(api.openPrivacySettings)}>Open Full Disk Access settings</Button>}
         </div>
         <div className="mt-auto flex items-center justify-between gap-4 pt-8">
-          <div className="flex gap-1.5" aria-label={`Step ${step + 1} of ${steps.length}`}>
+          <div className="flex gap-1.5" role="img" aria-label={`Step ${step + 1} of ${steps.length}`}>
             {steps.map((_, i) => <span key={i} className={`h-1.5 rounded-full transition-all ${i === step ? "w-6 bg-accent" : "w-1.5 bg-raised"}`} />)}
           </div>
           <div className="flex gap-2">
@@ -65,7 +63,7 @@ export function Onboarding() {
             </button>
           </div>
         </div>
-      </section>
-    </dialog>
+      </section>}
+    </Sheet>
   );
 }
