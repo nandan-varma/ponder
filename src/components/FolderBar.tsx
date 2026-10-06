@@ -36,9 +36,9 @@ export function FolderBar() {
       {git?.branch && (
         <span
           title={gitTitle(git, tildify(git.root, home))}
-          className="flex h-6 max-w-56 shrink-0 items-center gap-1 rounded-md bg-accent-soft px-2 font-mono text-[11px] text-accent"
+          className="flex h-6 max-w-56 shrink-0 items-center gap-1 rounded-md bg-accent-soft px-2 font-mono text-[11px] text-fg"
         >
-          <GitBranch size={11} className="shrink-0" />
+          <GitBranch size={11} className="shrink-0 text-accent" />
           <span className="truncate">{git.branch}</span>
           {git.dirty > 0 && <span className="shrink-0 text-muted">●{git.dirty}</span>}
           {!!git.ahead && <span className="shrink-0">↑{git.ahead}</span>}

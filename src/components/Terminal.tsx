@@ -107,8 +107,8 @@ export function Terminal() {
         <span className="truncate font-mono">{tildify(cwd, home)}</span>
         <div className="flex-1" />
         {path !== cwd && (
-          <button onClick={cdHere} className="flex items-center gap-1 rounded-md bg-accent-soft px-2 py-0.5 text-accent transition-colors hover:text-fg">
-            <CornerDownLeft size={11} /> cd to {tildify(path, home)}
+          <button onClick={cdHere} className="flex items-center gap-1 rounded-md bg-accent-soft px-2 py-0.5 text-fg">
+            <CornerDownLeft size={11} className="text-accent" /> cd to {tildify(path, home)}
           </button>
         )}
         <button aria-label="Close terminal" onClick={() => useStore.getState().set({ terminalOpen: false })} className="grid size-5 place-items-center rounded-md hover:bg-hover hover:text-fg">

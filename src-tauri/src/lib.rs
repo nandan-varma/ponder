@@ -366,13 +366,31 @@ fn icon_cache_key(path: &Path, size: u32) -> String {
 #[cfg(target_os = "macos")]
 const THUMB_CACHE_MAX: usize = 512;
 
+/// Rendered PNGs; past the cap the oldest go first, so scrolling a big folder keeps recent ones.
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct PngCache {
+    map: HashMap<String, Arc<Vec<u8>>>,
+    order: std::collections::VecDeque<String>,
+}
+
+#[cfg(target_os = "macos")]
+impl PngCache {
+    fn insert(&mut self, key: String, png: Arc<Vec<u8>>, max: usize) {
+        if self.map.insert(key.clone(), png).is_none() {
+            self.order.push_back(key);
+        }
+        while self.order.len() > max {
+            if let Some(old) = self.order.pop_front() {
+                self.map.remove(&old);
+            }
+        }
+    }
+}
+
 /// Finder icons (`icon://`) or Quick Look thumbnails (`thumb://`) for `/<path>?s=<px>[&m=<mtime>]`.
 #[cfg(target_os = "macos")]
-fn image_response(
-    req: &tauri::http::Request<Vec<u8>>,
-    cache: &Mutex<HashMap<String, Arc<Vec<u8>>>>,
-    thumb: bool,
-) -> Response<Vec<u8>> {
+fn image_response(req: &tauri::http::Request<Vec<u8>>, cache: &Mutex<PngCache>, thumb: bool) -> Response<Vec<u8>> {
     let uri = req.uri();
     // convertFileSrc encodes the whole path, so it arrives as `/%2FUsers%2F…`.
     let decoded = percent_encoding::percent_decode_str(uri.path()).decode_utf8_lossy();
@@ -387,19 +405,14 @@ fn image_response(
         icon_cache_key(Path::new(&path), size)
     };
     let lock = || cache.lock().unwrap_or_else(PoisonError::into_inner);
-    let cached = lock().get(&key).cloned();
+    let cached = lock().map.get(&key).cloned();
     let png = cached.or_else(|| {
         let png = Arc::new(if thumb {
             macos::thumbnail_png(&path, size as f64)?
         } else {
             macos::icon_png(&path, size as f64)?
         });
-        let mut cache = lock();
-        // Per-path keys grow without bound while browsing; start over at the cap.
-        if cache.len() >= if thumb { THUMB_CACHE_MAX } else { ICON_CACHE_MAX } {
-            cache.clear();
-        }
-        cache.insert(key, png.clone());
+        lock().insert(key, png.clone(), if thumb { THUMB_CACHE_MAX } else { ICON_CACHE_MAX });
         Some(png)
     });
     match png {
@@ -438,8 +451,8 @@ pub fn run() {
 
     #[cfg(target_os = "macos")]
     let builder = {
-        let icons: Arc<Mutex<HashMap<String, Arc<Vec<u8>>>>> = Arc::default();
-        let thumbs: Arc<Mutex<HashMap<String, Arc<Vec<u8>>>>> = Arc::default();
+        let icons: Arc<Mutex<PngCache>> = Arc::default();
+        let thumbs: Arc<Mutex<PngCache>> = Arc::default();
         builder
             .register_asynchronous_uri_scheme_protocol("icon", move |_ctx, req, responder| {
                 let cache = icons.clone();
@@ -513,4 +526,20 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn png_cache_evicts_oldest_first() {
+        let mut c = PngCache::default();
+        for k in ["a", "b", "c"] {
+            c.insert(k.into(), Arc::default(), 2);
+        }
+        c.insert("b".into(), Arc::default(), 2);
+        assert!(!c.map.contains_key("a"));
+        assert!(c.map.contains_key("b") && c.map.contains_key("c"));
+    }
 }

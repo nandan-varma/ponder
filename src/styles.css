@@ -54,11 +54,12 @@
     --color-accent: hsl(211 92% 42%);
     --color-muted: color-mix(in srgb, var(--color-fg) 78%, transparent);
     --color-faint: color-mix(in srgb, var(--color-fg) 66%, transparent);
-    --color-git-m: #b07809;
-    --color-git-a: #1f883d;
+    /* Darker than GitHub's light palette so 10px badges stay ≥4.5:1, hover included. */
+    --color-git-m: #8a6100;
+    --color-git-a: #167531;
     --color-git-d: #cf222e;
     --color-git-u: #8250df;
-    --color-git-q: #6e7781;
+    --color-git-q: #5c636b;
   }
 }
 

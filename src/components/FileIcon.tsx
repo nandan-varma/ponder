@@ -5,6 +5,12 @@ import { extname } from "../lib/path";
 const THUMBNAILS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico"]);
 /** Thumbnails already decoded once; remounting tiles (virtualized scrolling) show them without the fade-in. */
 const seen = new Set<string>();
+const SEEN_MAX = 2_000;
+const markSeen = (src: string) => {
+  seen.add(src);
+  // Sets iterate in insertion order: drop the oldest past the cap.
+  if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value!);
+};
 
 /** Finder's own icon via the `icon:` protocol; image files can show their content instead. */
 export const FileIcon = memo(function FileIcon({
@@ -16,7 +22,7 @@ export const FileIcon = memo(function FileIcon({
   size: number;
   thumbnail?: boolean;
 }) {
-  const src = thumbUrl(entry.path, size, entry.modified ?? 0);
+  const src = thumbnail ? thumbUrl(entry.path, size, entry.modified ?? 0) : "";
   const [failed, setFailed] = useState<string | null>(null);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const thumb = thumbnail && failed !== src && THUMBNAILS.has(extname(entry.name));
@@ -34,7 +40,7 @@ export const FileIcon = memo(function FileIcon({
         key={src}
         src={src}
         onLoad={() => {
-          seen.add(src);
+          markSeen(src);
           setLoadedSrc(src);
         }}
         onError={() => setFailed(src)}

@@ -332,6 +332,7 @@ pub fn thumbnail_png(path: &str, px: f64) -> Option<Vec<u8>> {
         )
     };
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    // The block runs on Quick Look's own queue, not this thread: capture only Send state.
     let done = RcBlock::new(move |rep: *mut QLThumbnailRepresentation, _error: *mut NSError| {
         // SAFETY: Quick Look passes a valid representation or null.
         let image = unsafe { rep.as_ref() }.map(|r| unsafe { r.CGImage() });
@@ -444,7 +445,9 @@ mod tests {
     fn thumbnails_an_image() {
         let d = tempfile::tempdir().unwrap();
         let png = d.path().join("a.png");
-        std::fs::write(&png, icon_png("/System/Applications/Calculator.app", 512.0).unwrap()).unwrap();
+        // A 1×1 PNG: no system files or NSWorkspace needed.
+        const PIXEL: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\0\x05\0\x01\xff\x89\x99=\x1d\0\0\0\0IEND\xaeB`\x82";
+        std::fs::write(&png, PIXEL).unwrap();
         let thumb = thumbnail_png(png.to_str().unwrap(), 64.0).unwrap();
         assert!(thumb.starts_with(b"\x89PNG"));
     }
