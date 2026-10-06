@@ -1,0 +1,90 @@
+import type { Entry } from "./api";
+import { isDir } from "./api";
+import { extname } from "./path";
+
+const sizeFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
+/** Finder uses decimal units (1 KB = 1000 bytes). */
+export function formatSize(bytes: number) {
+  if (bytes < 1000) return `${bytes} byte${bytes === 1 ? "" : "s"}`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = bytes / 1000;
+  let i = 0;
+  while (v >= 1000 && i < units.length - 1) {
+    v /= 1000;
+    i++;
+  }
+  return `${sizeFmt.format(v)} ${units[i]}`;
+}
+
+const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const date = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+export function formatDate(ms: number, now = new Date()) {
+  if (!ms) return "—";
+  const d = new Date(ms);
+  const days = Math.round((startOfDay(now) - startOfDay(d)) / 86_400_000);
+  if (days === 0) return `Today at ${time.format(d)}`;
+  if (days === 1) return `Yesterday at ${time.format(d)}`;
+  return `${date.format(d)} at ${time.format(d)}`;
+}
+
+const short = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
+
+/** Compact age for list columns: `now`, `5m`, `3h`, `yesterday`, `Mar 4`, `Mar 4, 2024`. */
+export function formatAge(ms: number, now = new Date()) {
+  if (!ms) return "—";
+  const secs = (now.getTime() - ms) / 1000;
+  if (secs < 60) return "just now";
+  if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
+  const days = Math.round((startOfDay(now) - startOfDay(new Date(ms))) / 86_400_000);
+  if (days === 0) return `${Math.floor(secs / 3600)}h ago`;
+  if (days === 1) return "yesterday";
+  if (days < 7) return `${days} days ago`;
+  const d = new Date(ms);
+  return d.getFullYear() === now.getFullYear() ? short.format(d) : date.format(d);
+}
+
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+const KINDS: Record<string, string> = {
+  ts: "TypeScript", tsx: "TypeScript JSX", js: "JavaScript", jsx: "JavaScript JSX", mjs: "JavaScript",
+  rs: "Rust", py: "Python", go: "Go", swift: "Swift", rb: "Ruby", java: "Java", kt: "Kotlin",
+  c: "C", h: "C Header", cpp: "C++", cs: "C#", php: "PHP", sh: "Shell Script", zsh: "Shell Script",
+  json: "JSON", toml: "TOML", yaml: "YAML", yml: "YAML", xml: "XML", html: "HTML", css: "CSS",
+  md: "Markdown", txt: "Plain Text", pdf: "PDF Document", png: "PNG Image", jpg: "JPEG Image",
+  jpeg: "JPEG Image", gif: "GIF Image", svg: "SVG Image", webp: "WebP Image", heic: "HEIC Image",
+  mp4: "MPEG-4 Movie", mov: "QuickTime Movie", mp3: "MP3 Audio", wav: "WAVE Audio", zip: "ZIP Archive",
+  gz: "Gzip Archive", tar: "Tar Archive", dmg: "Disk Image", app: "Application", lock: "Lockfile",
+};
+
+export function kindLabel(e: Entry) {
+  if (e.name.endsWith(".app") && isDir(e)) return "Application";
+  if (isDir(e)) return e.kind === "symlink" ? "Alias" : "Folder";
+  const ext = extname(e.name);
+  return KINDS[ext] ?? (ext ? `${ext.toUpperCase()} File` : "Document");
+}
+
+export type SortKey = "name" | "modified" | "size" | "kind";
+export interface Sort {
+  key: SortKey;
+  asc: boolean;
+}
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+/** Folders first, then by key; names compare naturally (`file2` < `file10`). */
+export function sortEntries(entries: Entry[], { key, asc }: Sort) {
+  const dir = asc ? 1 : -1;
+  const byName = (a: Entry, b: Entry) => collator.compare(a.name, b.name);
+  const cmp: Record<SortKey, (a: Entry, b: Entry) => number> = {
+    name: byName,
+    modified: (a, b) => a.modified - b.modified,
+    size: (a, b) => a.size - b.size,
+    kind: (a, b) => collator.compare(kindLabel(a), kindLabel(b)),
+  };
+  return [...entries].sort((a, b) => {
+    const folders = Number(isDir(b)) - Number(isDir(a));
+    return folders || dir * cmp[key](a, b) || byName(a, b);
+  });
+}

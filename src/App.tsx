@@ -1,51 +1,111 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
-import "./App.css";
+import { homeDir } from "@tauri-apps/api/path";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import clsx from "clsx";
+import { FolderX, SearchX } from "lucide-react";
+import { useEffect, useState } from "react";
+import { FolderBar } from "./components/FolderBar";
+import { GridView } from "./components/GridView";
+import { ListView } from "./components/ListView";
+import { Palette } from "./components/Palette";
+import { Preview } from "./components/Preview";
+import { Sidebar } from "./components/Sidebar";
+import { StatusBar } from "./components/StatusBar";
+import { Terminal } from "./components/Terminal";
+import { TitleBar } from "./components/TitleBar";
+import { Toasts } from "./components/Toasts";
+import { listenForDrops } from "./lib/dnd";
+import { useKeyboard } from "./lib/keyboard";
+import { useDirectorySync, useListing } from "./lib/listing";
+import { useStore } from "./lib/store";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+export default function App() {
+  const ready = useStore((s) => s.home !== "");
+  const previewOpen = useStore((s) => s.previewOpen);
+  const terminalOpen = useStore((s) => s.terminalOpen);
+  const [focused, setFocused] = useState(true);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
-  }
+  useEffect(() => {
+    void homeDir().then((h) => useStore.getState().init(h));
+    const unFocus = getCurrentWindow().onFocusChanged(({ payload }) => setFocused(payload));
+    const unDrop = listenForDrops(setDropTarget);
+    return () => {
+      void unFocus.then((f) => f());
+      void unDrop.then((f) => f());
+    };
+  }, []);
+
+  useDirectorySync();
+  useKeyboard();
+
+  if (!ready) return null;
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
+    // The whole window is glass; the chrome tint is the lightest layer.
+    <div className={clsx("flex h-full flex-col bg-chrome", !focused && "window-blurred")} onContextMenu={(e) => e.preventDefault()}>
+      <TitleBar />
+      <div className="flex min-h-0 flex-1">
+        <Sidebar dropTarget={dropTarget} />
+        <main className="mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-stroke bg-card shadow-[0_8px_30px_-12px_rgb(0_0_0/0.5)]">
+          <FolderBar />
+          <div className="flex min-h-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <Content dropTarget={dropTarget} />
+              <StatusBar />
+            </div>
+            {previewOpen && <Preview />}
+          </div>
+          {terminalOpen && <Terminal />}
+        </main>
       </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+      <Palette />
+      <Toasts />
+    </div>
   );
 }
 
-export default App;
+function Content({ dropTarget }: { dropTarget: string | null }) {
+  const view = useStore((s) => s.view);
+  const filter = useStore((s) => s.filter);
+  const error = useListing((s) => s.error);
+  const empty = useListing((s) => !s.loading && s.entries.length === 0);
+  const path = useListing((s) => s.path);
+
+  if (error) {
+    return (
+      <Notice icon={<FolderX size={28} strokeWidth={1.5} />} title="Can’t open this folder" detail={error}>
+        {/operation not permitted/i.test(error) && (
+          <span className="text-faint">Grant Ponder Full Disk Access in System Settings → Privacy &amp; Security.</span>
+        )}
+      </Notice>
+    );
+  }
+
+  return (
+    <div className={clsx("relative flex min-h-0 flex-1 flex-col", dropTarget === path && "bg-accent-soft/40")}>
+      {view === "list" ? <ListView dropTarget={dropTarget} /> : <GridView dropTarget={dropTarget} />}
+      {empty && (
+        <div className="pointer-events-none absolute inset-0">
+          {filter ? (
+            <Notice icon={<SearchX size={28} strokeWidth={1.5} />} title={`Nothing matches “${filter}”`} detail="Press esc to clear the filter, or ⌘P to search subfolders." />
+          ) : (
+            <Notice title="Empty folder" detail="Drop files here, or ⌥⌘N for a new file." />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Notice({ icon, title, detail, children }: { icon?: React.ReactNode; title: string; detail: string; children?: React.ReactNode }) {
+  return (
+    <div className="grid h-full flex-1 place-items-center p-8 text-center [animation:fade_200ms_ease-out]">
+      <div className="flex max-w-sm flex-col items-center gap-2 text-xs text-muted">
+        {icon && <span className="mb-1 text-faint">{icon}</span>}
+        <div className="text-[13px] font-medium text-fg">{title}</div>
+        <div>{detail}</div>
+        {children}
+      </div>
+    </div>
+  );
+}

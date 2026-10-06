@@ -1,0 +1,91 @@
+import { useEffect } from "react";
+import { commands, quickLook } from "./commands";
+import { matches } from "./keys";
+import { useListing } from "./listing";
+import { useStore } from "./store";
+
+/** Grid views report their column count so ↑/↓ move by a row. */
+export const layout = { columns: 1 };
+
+function moveCursor(delta: number, extend: boolean) {
+  const { entries } = useListing.getState();
+  if (!entries.length) return;
+  const { selection, anchor, select } = useStore.getState();
+  const cursor = selection.at(-1);
+  const i = entries.findIndex((e) => e.path === cursor);
+  const next = i < 0 ? (delta > 0 ? 0 : entries.length - 1) : Math.max(0, Math.min(entries.length - 1, i + delta));
+  const target = entries[next]!.path;
+  if (!extend || !anchor) return select([target], target);
+  const a = entries.findIndex((e) => e.path === anchor);
+  const [lo, hi] = a < next ? [a, next] : [next, a];
+  // Cursor last, so further extension continues from it.
+  const range = entries.slice(lo, hi + 1).map((e) => e.path).filter((p) => p !== target);
+  select([...range, target], anchor);
+}
+
+function jumpTo(edge: "start" | "end") {
+  const { entries } = useListing.getState();
+  const e = edge === "start" ? entries[0] : entries.at(-1);
+  if (e) useStore.getState().select([e.path]);
+}
+
+let typed = "";
+let typedAt = 0;
+
+/** Finder's type-to-select: typing a name prefix selects the first match. */
+function typeSelect(char: string) {
+  const now = performance.now();
+  typed = now - typedAt > 900 ? char : typed + char;
+  typedAt = now;
+  const q = typed.toLowerCase();
+  const hit = useListing.getState().entries.find((e) => e.name.toLowerCase().startsWith(q));
+  if (hit) useStore.getState().select([hit.path]);
+}
+
+const isEditable = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, .xterm") !== null);
+
+export function useKeyboard() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const s = useStore.getState();
+      if (e.isComposing || s.paletteOpen || s.renaming || isEditable(e.target)) return;
+
+      const cmd = commands.find((c) => [c.shortcut, ...(c.alt ?? [])].some((k) => k && matches(e, k)));
+      if (cmd) {
+        e.preventDefault();
+        if (cmd.enabled?.() !== false) void cmd.run();
+        return;
+      }
+
+      const cols = s.view === "grid" ? layout.columns : 1;
+      const nav: Record<string, () => void> = {
+        ArrowDown: () => moveCursor(cols, e.shiftKey),
+        ArrowUp: () => moveCursor(-cols, e.shiftKey),
+        ArrowRight: () => cols > 1 && moveCursor(1, e.shiftKey),
+        ArrowLeft: () => cols > 1 && moveCursor(-1, e.shiftKey),
+        Home: () => jumpTo("start"),
+        End: () => jumpTo("end"),
+        Escape: () => (s.filter ? s.set({ filter: "" }) : s.cut ? s.set({ cut: null }) : s.select([])),
+      };
+      if (!e.metaKey && !e.ctrlKey && nav[e.key]) {
+        e.preventDefault();
+        return nav[e.key]!();
+      }
+      if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        typeSelect(e.key);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+
+    // Keep an open Quick Look panel in step with the selection.
+    const unsub = useStore.subscribe((s, prev) => {
+      if (s.selection !== prev.selection) void quickLook("update");
+    });
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      unsub();
+    };
+  }, []);
+}

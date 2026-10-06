@@ -1,0 +1,110 @@
+import { FitAddon } from "@xterm/addon-fit";
+import { Terminal as XTerm, type ITheme } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import { CornerDownLeft, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { spawn, type IPty } from "tauri-pty";
+import { useListing } from "../lib/listing";
+import { tildify } from "../lib/path";
+import { useStore } from "../lib/store";
+
+// Transparent so the terminal sits on the same glass as the card.
+const LIGHT: ITheme = { background: "#00000000", foreground: "#23232a", cursor: "#2d7ff9", selectionBackground: "#2d7ff940" };
+const DARK: ITheme = { background: "#00000000", foreground: "#e9e9ee", cursor: "#5aa2fb", selectionBackground: "#5aa2fb40" };
+const dark = window.matchMedia("(prefers-color-scheme: dark)");
+
+const quote = (p: string) => `'${p.replaceAll("'", `'\\''`)}'`;
+
+/** Built-in shell. Starts in the current folder; "cd here" follows the browser. */
+export function Terminal() {
+  const host = useRef<HTMLDivElement>(null);
+  const pty = useRef<IPty | null>(null);
+  const [cwd, setCwd] = useState(() => useListing.getState().path);
+  const path = useListing((s) => s.path);
+  const home = useStore((s) => s.home);
+  const [height, setHeight] = useState(260);
+
+  useEffect(() => {
+    const term = new XTerm({
+      fontFamily: '"SF Mono", Menlo, monospace',
+      fontSize: 12,
+      lineHeight: 1.25,
+      cursorBlink: true,
+      allowProposedApi: true,
+      macOptionIsMeta: true,
+      allowTransparency: true,
+      theme: dark.matches ? DARK : LIGHT,
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(host.current!);
+    fit.fit();
+
+    const shell = spawn("/bin/zsh", ["-l"], {
+      cols: term.cols,
+      rows: term.rows,
+      cwd,
+      env: { TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "Ponder" },
+    });
+    pty.current = shell;
+    const decoder = new TextDecoder();
+    shell.onData((d) => term.write(typeof d === "string" ? d : decoder.decode(d, { stream: true })));
+    shell.onExit(() => useStore.getState().set({ terminalOpen: false }));
+    term.onData((d) => shell.write(d));
+    term.onResize(({ cols, rows }) => shell.resize(cols, rows));
+
+    const ro = new ResizeObserver(() => fit.fit());
+    ro.observe(host.current!);
+    const onScheme = () => (term.options.theme = dark.matches ? DARK : LIGHT);
+    dark.addEventListener("change", onScheme);
+    term.focus();
+
+    return () => {
+      ro.disconnect();
+      dark.removeEventListener("change", onScheme);
+      shell.kill();
+      term.dispose();
+    };
+    // The shell lives for the panel's lifetime; cwd changes go through "cd here".
+  }, []);
+
+  const cdHere = () => {
+    pty.current?.write(`\x15cd ${quote(path)}\r`);
+    setCwd(path);
+    host.current?.querySelector("textarea")?.focus();
+  };
+
+  return (
+    <section style={{ height }} className="relative flex shrink-0 flex-col border-t border-stroke">
+      <div
+        className="absolute inset-x-0 -top-1 z-10 h-2 cursor-row-resize"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          const startY = e.clientY;
+          const startH = height;
+          const move = (ev: MouseEvent) => setHeight(Math.min(window.innerHeight - 200, Math.max(120, startH + startY - ev.clientY)));
+          const up = () => {
+            window.removeEventListener("mousemove", move);
+            window.removeEventListener("mouseup", up);
+          };
+          window.addEventListener("mousemove", move);
+          window.addEventListener("mouseup", up);
+        }}
+      />
+      <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-[11px] text-muted">
+        <span className="font-medium text-fg">Terminal</span>
+        <span className="truncate font-mono">{tildify(cwd, home)}</span>
+        <div className="flex-1" />
+        {path !== cwd && (
+          <button onClick={cdHere} className="flex items-center gap-1 rounded-md bg-accent-soft px-2 py-0.5 text-accent transition-colors hover:text-fg">
+            <CornerDownLeft size={11} /> cd to {tildify(path, home)}
+          </button>
+        )}
+        <button aria-label="Close terminal" onClick={() => useStore.getState().set({ terminalOpen: false })} className="grid size-5 place-items-center rounded-md hover:bg-hover hover:text-fg">
+          <X size={12} />
+        </button>
+      </div>
+      <div ref={host} className="min-h-0 flex-1 px-3 pb-1" />
+    </section>
+  );
+}

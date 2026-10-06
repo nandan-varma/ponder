@@ -1,0 +1,143 @@
+@import "tailwindcss";
+
+/*
+ * Glass design system. The window itself is transparent and WindowServer blurs
+ * the desktop behind it; every surface is a translucent tint of one neutral
+ * base so the layers read as stacked glass rather than flat panels.
+ */
+@theme {
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+
+  --color-base: hsl(var(--hue) var(--sat) var(--base-l));
+  --color-fg: hsl(var(--hue) var(--sat) var(--fg-l));
+  --color-muted: color-mix(in srgb, var(--color-fg) 62%, transparent);
+  --color-faint: color-mix(in srgb, var(--color-fg) 38%, transparent);
+  --color-stroke: color-mix(in srgb, var(--color-fg) 8%, transparent);
+  --color-hover: color-mix(in srgb, var(--color-fg) 6%, transparent);
+  --color-raised: color-mix(in srgb, var(--color-fg) 9%, transparent);
+  --color-accent: hsl(211 92% 62%);
+  --color-accent-soft: color-mix(in srgb, var(--color-accent) 22%, transparent);
+
+  /* Surfaces, from most to least see-through. */
+  --color-chrome: hsl(var(--hue) var(--sat) var(--base-l) / 0.55);
+  --color-card: hsl(var(--hue) var(--sat) var(--card-l) / 0.86);
+  --color-popover: hsl(var(--hue) var(--sat) var(--card-l) / 0.92);
+
+  --color-git-m: #e5b567;
+  --color-git-a: #7fd88f;
+  --color-git-d: #ff7b72;
+  --color-git-u: #d2a8ff;
+  --color-git-q: #8b949e;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root {
+  color-scheme: dark;
+  --hue: 240;
+  --sat: 4%;
+  --base-l: 8%;
+  --card-l: 11%;
+  --fg-l: 93%;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --base-l: 96%;
+    --card-l: 99%;
+    --fg-l: 14%;
+    --color-accent: hsl(211 92% 50%);
+    --color-git-m: #b07809;
+    --color-git-a: #1f883d;
+    --color-git-d: #cf222e;
+    --color-git-u: #8250df;
+    --color-git-q: #6e7781;
+  }
+}
+
+html,
+body,
+#root {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: transparent;
+  color: var(--color-fg);
+  font: 13px/1.4 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-accent) 70%, transparent);
+  outline-offset: -2px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--color-fg) 16%, transparent);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--color-fg) 30%, transparent);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* An unfocused window mutes the accent, like native selection does. */
+.window-blurred {
+  --color-accent-soft: var(--color-raised);
+}
+
+.shiki,
+.shiki span {
+  background: transparent !important;
+}
+@media (prefers-color-scheme: dark) {
+  .shiki,
+  .shiki span {
+    color: var(--shiki-dark) !important;
+  }
+}
+
+.xterm .xterm-viewport {
+  background: transparent !important;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0s !important;
+    transition-duration: 0s !important;
+  }
+}

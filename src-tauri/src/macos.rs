@@ -1,12 +1,15 @@
-//! Thin AppKit bridge: Quick Look, Finder icons and the file pasteboard.
+//! Thin AppKit bridge: window glass, Quick Look, Finder icons and the file pasteboard.
 
 use std::cell::RefCell;
+use std::ffi::{c_char, c_int, c_void};
 
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardWriting, NSWorkspace,
+    NSAutoresizingMaskOptions, NSBitmapImageFileType, NSBitmapImageRep, NSColor, NSPasteboard, NSPasteboardTypeFileURL,
+    NSPasteboardWriting, NSTitlebarSeparatorStyle, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowOrderingMode, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSInteger, NSPoint, NSRect, NSSize, NSString, NSURL};
 use objc2_quick_look_ui::{QLPreviewItem, QLPreviewPanel, QLPreviewPanelDataSource};
@@ -125,4 +128,53 @@ pub fn read_files() -> Vec<String> {
         .filter_map(|u| u.path())
         .map(|p| p.to_string())
         .collect()
+}
+
+const BLUR_RADIUS: c_int = 24;
+
+type CgsConnection = usize;
+type SetBlurFn = unsafe extern "C" fn(CgsConnection, c_int, c_int) -> c_int;
+type ConnectionFn = unsafe extern "C" fn() -> CgsConnection;
+
+unsafe extern "C" {
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+}
+
+fn dlsym_fn<T>(symbol: &[u8]) -> Option<T> {
+    const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
+    let ptr = unsafe { dlsym(RTLD_DEFAULT, symbol.as_ptr().cast()) };
+    (!ptr.is_null()).then(|| unsafe { std::mem::transmute_copy(&ptr) })
+}
+
+/// Frosted-glass window: the desktop behind is blurred by WindowServer
+/// (`CGSSetWindowBackgroundBlurRadius`, private) and CSS tints each surface.
+/// Ported from monocode. Must run on the main thread.
+pub fn enable_glass(window: &NSWindow) {
+    window.setOpaque(false);
+    // Fully clear + shadow draws a chamfered gap at the corners; 1% alpha doesn't.
+    window.setBackgroundColor(Some(&NSColor::clearColor().colorWithAlphaComponent(0.01)));
+    window.setHasShadow(true);
+    window.setTitlebarSeparatorStyle(NSTitlebarSeparatorStyle::None);
+
+    // A near-invisible effect view below the WKWebView keeps CSS backdrop
+    // filters stable during repaints; a plain NSView doesn't.
+    if let Some(content) = window.contentView() {
+        let backing = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(window.mtm()), content.bounds());
+        backing.setMaterial(NSVisualEffectMaterial::UnderWindowBackground);
+        backing.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        backing.setState(NSVisualEffectState::Active);
+        backing.setAlphaValue(0.01);
+        backing.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        content.addSubview_positioned_relativeTo(&backing, NSWindowOrderingMode::Below, None);
+    }
+
+    let set_blur = dlsym_fn::<SetBlurFn>(b"CGSSetWindowBackgroundBlurRadius\0");
+    let connection = dlsym_fn::<ConnectionFn>(b"CGSDefaultConnectionForThread\0")
+        .or_else(|| dlsym_fn(b"CGSMainConnectionID\0"))
+        .map(|f| unsafe { f() });
+    if let (Some(set_blur), Some(conn)) = (set_blur, connection.filter(|c| *c != 0)) {
+        unsafe { set_blur(conn, window.windowNumber() as c_int, BLUR_RADIUS) };
+    }
 }

@@ -1,0 +1,259 @@
+import { downloadDir, desktopDir } from "@tauri-apps/api/path";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { api, isDir, type Entry } from "./api";
+import { reload, useListing } from "./listing";
+import { basename, dirname } from "./path";
+import { useStore } from "./store";
+import { attempt, toast } from "./toast";
+
+export interface Command {
+  id: string;
+  title: string;
+  group: "Go" | "File" | "Edit" | "View" | "Open" | "Window";
+  shortcut?: string;
+  /** Extra shortcuts that trigger the command but aren't displayed. */
+  alt?: string[];
+  /** Disabled commands are hidden from the palette and ignore shortcuts. */
+  enabled?: () => boolean;
+  run: () => unknown;
+}
+
+const st = () => useStore.getState();
+const cwd = () => useListing.getState().path;
+const selected = () => st().selection;
+const hasSelection = () => selected().length > 0;
+const selectedEntries = () => {
+  const set = new Set(selected());
+  return useListing.getState().entries.filter((e) => set.has(e.path));
+};
+
+/** Folders navigate; files open in their default app. */
+export function open(entry: Pick<Entry, "path" | "targetKind" | "name">) {
+  if (isDir(entry) && !entry.name.endsWith(".app")) return st().navigate(entry.path);
+  return attempt(() => openPath(entry.path));
+}
+
+const openIn = (app: string) => () => attempt(() => openPath(selected()[0] ?? cwd(), app));
+
+async function paste(move: boolean) {
+  const sources = await api.pasteboardRead();
+  if (!sources.length) return;
+  const cut = st().cut;
+  // A ⌘X'd set moves; anything else copied (including from Finder) copies.
+  const shouldMove = move || (cut !== null && cut.length === sources.length && cut.every((p, i) => p === sources[i]));
+  const dest = cwd();
+  const created = await attempt(() => (shouldMove ? api.move(sources, dest) : api.copy(sources, dest)));
+  if (!created) return;
+  if (shouldMove) st().set({ cut: null });
+  await reload();
+  st().select(created);
+}
+
+async function create(kind: "dir" | "file") {
+  const path = await attempt(() => (kind === "dir" ? api.createDir(cwd()) : api.createFile(cwd())));
+  if (!path) return;
+  await reload();
+  st().select([path]);
+  st().set({ renaming: path });
+}
+
+export async function trashSelection() {
+  const paths = selected();
+  if (!paths.length) return;
+  const entries = useListing.getState().entries;
+  const last = entries.findIndex((e) => e.path === paths.at(-1));
+  if ((await attempt(() => api.trash(paths))) === undefined) return;
+  toast(paths.length === 1 ? `Moved “${basename(paths[0]!)}” to Trash` : `Moved ${paths.length} items to Trash`);
+  // Keep the cursor in place, like Finder.
+  const rest = entries.filter((e) => !paths.includes(e.path));
+  const next = rest[Math.min(last, rest.length - 1)];
+  st().select(next ? [next.path] : []);
+}
+
+const goTo = (dir: () => Promise<string>) => async () => st().navigate(await dir());
+
+export const commands: Command[] = [
+  // Go
+  { id: "go.back", title: "Back", group: "Go", shortcut: "mod+[", run: () => st().back() },
+  { id: "go.forward", title: "Forward", group: "Go", shortcut: "mod+]", run: () => st().forward() },
+  {
+    id: "go.up",
+    title: "Enclosing Folder",
+    group: "Go",
+    shortcut: "mod+up",
+    enabled: () => cwd() !== "/",
+    run: () => st().navigate(dirname(cwd()), cwd()),
+  },
+  { id: "go.home", title: "Home", group: "Go", shortcut: "mod+shift+h", run: () => st().navigate(st().home) },
+  { id: "go.desktop", title: "Desktop", group: "Go", shortcut: "mod+shift+d", run: goTo(desktopDir) },
+  { id: "go.downloads", title: "Downloads", group: "Go", shortcut: "alt+mod+l", run: goTo(downloadDir) },
+  {
+    id: "go.files",
+    title: "Find Files…",
+    group: "Go",
+    shortcut: "mod+p",
+    run: () => st().set({ paletteOpen: "files" }),
+  },
+  {
+    id: "go.filter",
+    title: "Filter This Folder",
+    group: "Go",
+    shortcut: "mod+f",
+    alt: ["/"],
+    run: () => document.querySelector<HTMLInputElement>("#folder-filter")?.focus(),
+  },
+  {
+    id: "go.pin",
+    title: "Pin / Unpin Folder",
+    group: "Go",
+    shortcut: "mod+shift+=",
+    run: () => st().togglePin(selectedEntries().find(isDir)?.path ?? cwd()),
+  },
+  { id: "go.commands", title: "Command Palette…", group: "Go", shortcut: "mod+k", alt: ["mod+shift+p"], run: () => st().set({ paletteOpen: "commands" }) },
+
+  // File
+  {
+    id: "file.open",
+    title: "Open",
+    group: "File",
+    shortcut: "enter",
+    alt: ["mod+down", "mod+o"],
+    enabled: hasSelection,
+    run: () => selectedEntries().forEach((e) => void open(e)),
+  },
+  {
+    id: "file.quicklook",
+    title: "Quick Look",
+    group: "File",
+    shortcut: "space",
+    alt: ["mod+y"],
+    enabled: hasSelection,
+    run: () => quickLook("toggle"),
+  },
+  { id: "file.newFolder", title: "New Folder", group: "File", shortcut: "mod+shift+n", run: () => create("dir") },
+  { id: "file.newFile", title: "New File", group: "File", shortcut: "alt+mod+n", run: () => create("file") },
+  {
+    id: "file.rename",
+    title: "Rename",
+    group: "File",
+    shortcut: "f2",
+    enabled: () => selected().length === 1,
+    run: () => st().set({ renaming: selected()[0] }),
+  },
+  {
+    id: "file.duplicate",
+    title: "Duplicate",
+    group: "File",
+    shortcut: "mod+d",
+    enabled: hasSelection,
+    run: async () => {
+      const created = await attempt(() => api.copy(selected(), cwd()));
+      if (created) {
+        await reload();
+        st().select(created);
+      }
+    },
+  },
+  {
+    id: "file.trash",
+    title: "Move to Trash",
+    group: "File",
+    shortcut: "mod+backspace",
+    enabled: hasSelection,
+    run: trashSelection,
+  },
+
+  // Edit
+  {
+    id: "edit.copy",
+    title: "Copy",
+    group: "Edit",
+    shortcut: "mod+c",
+    enabled: hasSelection,
+    run: async () => {
+      await api.pasteboardWrite(selected());
+      st().set({ cut: null });
+    },
+  },
+  {
+    id: "edit.cut",
+    title: "Cut",
+    group: "Edit",
+    shortcut: "mod+x",
+    enabled: hasSelection,
+    run: async () => {
+      await api.pasteboardWrite(selected());
+      st().set({ cut: selected() });
+    },
+  },
+  { id: "edit.paste", title: "Paste", group: "Edit", shortcut: "mod+v", run: () => paste(false) },
+  { id: "edit.moveHere", title: "Move Item Here", group: "Edit", shortcut: "alt+mod+v", run: () => paste(true) },
+  {
+    id: "edit.copyPath",
+    title: "Copy Path",
+    group: "Edit",
+    shortcut: "alt+mod+c",
+    run: async () => {
+      const paths = selected().length ? selected() : [cwd()];
+      await navigator.clipboard.writeText(paths.join("\n"));
+      toast(paths.length === 1 ? `Copied ${paths[0]}` : `Copied ${paths.length} paths`);
+    },
+  },
+  {
+    id: "edit.selectFirst",
+    title: "Select First Item",
+    group: "Edit",
+    run: () => {
+      const first = useListing.getState().entries[0];
+      st().select(first ? [first.path] : []);
+    },
+  },
+  {
+    id: "edit.selectAll",
+    title: "Select All",
+    group: "Edit",
+    shortcut: "mod+a",
+    run: () => st().select(useListing.getState().entries.map((e) => e.path)),
+  },
+
+  // View
+  { id: "view.list", title: "as List", group: "View", shortcut: "mod+1", run: () => st().set({ view: "list" }) },
+  { id: "view.grid", title: "as Icons", group: "View", shortcut: "mod+2", run: () => st().set({ view: "grid" }) },
+  { id: "view.hidden", title: "Toggle Hidden Files", group: "View", shortcut: "mod+shift+.", run: () => st().toggle("showHidden") },
+  { id: "view.preview", title: "Toggle Preview", group: "View", shortcut: "mod+shift+p", alt: ["mod+i"], run: () => st().toggle("previewOpen") },
+  { id: "view.terminal", title: "Toggle Terminal", group: "View", shortcut: "ctrl+`", alt: ["mod+j"], run: () => st().toggle("terminalOpen") },
+  { id: "view.reload", title: "Reload", group: "View", shortcut: "mod+r", run: () => reload() },
+
+  // Open
+  { id: "open.vscode", title: "Open in VS Code", group: "Open", shortcut: "mod+shift+o", run: openIn("Visual Studio Code") },
+  { id: "open.cursor", title: "Open in Cursor", group: "Open", run: openIn("Cursor") },
+  { id: "open.zed", title: "Open in Zed", group: "Open", run: openIn("Zed") },
+  { id: "open.terminal", title: "Open in Terminal", group: "Open", run: () => attempt(() => openPath(cwd(), "Terminal")) },
+  {
+    id: "open.finder",
+    title: "Reveal in Finder",
+    group: "Open",
+    shortcut: "alt+mod+r",
+    run: () => attempt(() => revealItemInDir(selected()[0] ?? cwd())),
+  },
+
+  // Window
+  { id: "window.newTab", title: "New Tab", group: "Window", shortcut: "mod+t", run: () => st().newTab() },
+  { id: "window.closeTab", title: "Close Tab", group: "Window", shortcut: "mod+w", run: () => (st().tabs.length > 1 ? st().closeTab() : getCurrentWindow().close()) },
+  { id: "window.nextTab", title: "Next Tab", group: "Window", shortcut: "ctrl+tab", alt: ["mod+shift+]"], run: () => st().cycleTab(1) },
+  { id: "window.prevTab", title: "Previous Tab", group: "Window", shortcut: "ctrl+shift+tab", alt: ["mod+shift+["], run: () => st().cycleTab(-1) },
+];
+
+export const command = (id: string) => commands.find((c) => c.id === id)!;
+export const run = (id: string) => void command(id).run();
+
+let lookVisible = false;
+
+/** Mirrors the current selection into the Quick Look panel. */
+export async function quickLook(action: "toggle" | "update" | "close") {
+  if (action === "update" && !lookVisible) return;
+  const entries = selectedEntries();
+  const paths = entries.length ? entries.map((e) => e.path) : [];
+  lookVisible = (await attempt(() => api.quickLook(paths, 0, action))) ?? false;
+}

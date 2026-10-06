@@ -214,6 +214,17 @@ pub fn run() {
     };
 
     builder
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            if let Some(window) = app.get_webview_window("main")
+                && let Ok(ptr) = window.ns_window()
+            {
+                // SAFETY: Tauri hands back the live NSWindow for this webview; setup runs on main.
+                let ns_window = unsafe { &*ptr.cast::<objc2_app_kit::NSWindow>() };
+                macos::enable_glass(ns_window);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             places,
             list_dir,
