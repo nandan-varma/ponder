@@ -17,6 +17,7 @@ export interface Place {
   name: string;
   path: string;
   icon: string;
+  ejectable: boolean;
 }
 
 export interface GitInfo {
@@ -63,6 +64,7 @@ export const isDir = (e: Pick<Entry, "targetKind">) => e.targetKind === "dir";
 
 export const api = {
   places: () => invoke<[Place[], Place[]]>("places"),
+  eject: (path: string) => invoke<void>("eject", { path }),
   listDir: (path: string) => invoke<Entry[]>("list_dir", { path }),
   stat: (path: string) => invoke<Entry>("stat", { path }),
   createDir: (parent: string, name = "untitled folder") => invoke<string>("create_dir", { parent, name }),

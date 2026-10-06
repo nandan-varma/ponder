@@ -2,7 +2,7 @@ import { closestCenter, DndContext, PointerSensor, useSensor, useSensors, type D
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import clsx from "clsx";
-import { AppWindow, ChevronRight, Code2, Download, FileText, Folder, HardDrive, House, Monitor, Pin, type LucideIcon } from "lucide-react";
+import { AppWindow, Eject, ChevronRight, Code2, Download, FileText, Folder, HardDrive, House, Monitor, Pin, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { popupMenu, type Item as MenuEntry } from "../lib/menu";
@@ -12,7 +12,7 @@ import { basename } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
 import { rankRecents } from "../lib/visits";
 import { useActiveTab, useStore, type SectionId } from "../lib/store";
-import { attempt } from "../lib/toast";
+import { attempt, toast } from "../lib/toast";
 
 const ICONS: Record<string, LucideIcon> = {
   home: House,
@@ -32,9 +32,11 @@ interface Item {
   path: string;
   name: string;
   icon: LucideIcon;
+  ejectable?: boolean;
 }
 
-const toItem = (p: Place): Item => ({ path: p.path, name: p.name, icon: ICONS[p.icon] ?? Folder });
+const toItem = (p: Place): Item => ({ path: p.path, name: p.name, icon: ICONS[p.icon] ?? Folder, ejectable: p.ejectable });
+const PLACES_CHANGED = "ponder:places-changed";
 const folderItem = (path: string, home: string): Item => ({
   path,
   name: path === home ? "Home" : basename(path),
@@ -55,7 +57,11 @@ export function usePlaces() {
     load();
     // Volumes come and go; refresh when the window regains focus.
     window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
+    window.addEventListener(PLACES_CHANGED, load);
+    return () => {
+      window.removeEventListener("focus", load);
+      window.removeEventListener(PLACES_CHANGED, load);
+    };
   }, []);
   return places;
 }
@@ -217,7 +223,17 @@ function Section({
   );
 }
 
-function Row({ section, item: { path, name, icon: Icon }, active, dropping }: { section: SectionId; item: Item; active: boolean; dropping: boolean }) {
+async function eject(path: string, name: string) {
+  if ((await attempt(() => api.eject(path))) === undefined) return;
+  toast(`Ejected “${name}”`);
+  window.dispatchEvent(new Event(PLACES_CHANGED));
+  // Tabs inside the volume would show an error; send them home.
+  const { tabs, home, set } = useStore.getState();
+  const inside = (p: string) => p === path || p.startsWith(path + "/");
+  if (tabs.some((t) => inside(t.path))) set({ tabs: tabs.map((t) => (inside(t.path) ? { ...t, path: home, back: [], forward: [] } : t)) });
+}
+
+function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dropping }: { section: SectionId; item: Item; active: boolean; dropping: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: path });
   const { navigate, togglePin } = useStore.getState();
   return (
@@ -242,6 +258,21 @@ function Row({ section, item: { path, name, icon: Icon }, active, dropping }: { 
     >
       <Icon size={15} strokeWidth={1.75} className={clsx("shrink-0", active ? "text-accent" : "text-faint group-hover:text-muted")} />
       <span className="min-w-0 flex-1 truncate">{name}</span>
+      {ejectable && (
+        <span
+          role="button"
+          aria-label={`Eject ${name}`}
+          title="Eject"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            void eject(path, name);
+          }}
+          className="grid size-5 place-items-center rounded-md text-faint opacity-60 group-hover:opacity-100 hover:text-fg"
+        >
+          <Eject size={11} />
+        </span>
+      )}
       {section === "pinned" && (
         <span
           role="button"

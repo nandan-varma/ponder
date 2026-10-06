@@ -50,6 +50,20 @@ fn places() -> (Vec<fs::Place>, Vec<fs::Place>) {
     (fs::places(), fs::volumes())
 }
 
+/// Unmounts and ejects a volume, as Finder's eject button does.
+#[tauri::command]
+async fn eject(path: String) -> Result<()> {
+    blocking(move || {
+        let out = std::process::Command::new("/usr/sbin/diskutil").args(["eject", &path]).output()?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(Error::Msg(String::from_utf8_lossy(&out.stderr).trim().to_owned()))
+        }
+    })
+    .await
+}
+
 #[tauri::command]
 async fn list_dir(path: String) -> Result<Vec<fs::Entry>> {
     blocking(move || fs::list_dir(Path::new(&path))).await
@@ -289,6 +303,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             places,
+            eject,
             list_dir,
             stat,
             create_dir,

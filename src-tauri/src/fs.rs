@@ -34,6 +34,8 @@ pub struct Place {
     pub name: String,
     pub path: String,
     pub icon: &'static str,
+    /// A mounted volume that can be unmounted (not the boot volume's symlink).
+    pub ejectable: bool,
 }
 
 fn millis(t: std::io::Result<std::time::SystemTime>) -> u64 {
@@ -250,6 +252,7 @@ pub fn places() -> Vec<Place> {
             name: file_name(&p).unwrap_or_else(|_| p.display().to_string()),
             path: p.to_string_lossy().into_owned(),
             icon,
+            ejectable: false,
         })
         .collect()
 }
@@ -262,6 +265,7 @@ pub fn volumes() -> Vec<Place> {
             name: e.file_name().to_string_lossy().into_owned(),
             path: e.path().to_string_lossy().into_owned(),
             icon: "drive",
+            ejectable: !e.file_type().is_ok_and(|t| t.is_symlink()),
         })
         .collect();
     v.sort_by(|a, b| a.name.cmp(&b.name));
