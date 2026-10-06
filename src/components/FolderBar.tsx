@@ -95,6 +95,7 @@ function PathBar({ path, home }: { path: string; home: string }) {
             {i > 0 && (
               <button
                 title={`Folders in ${basename(crumbs[i - 1]!)}`}
+                aria-label={`Folders in ${basename(crumbs[i - 1]!)}`}
                 onClick={(e) => void foldersMenu(crumbs[i - 1]!, e.currentTarget)}
                 className="mx-px shrink-0 rounded px-0.5 text-faint transition-colors hover:bg-hover hover:text-fg"
               >
