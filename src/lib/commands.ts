@@ -127,6 +127,14 @@ export const commands: Command[] = [
     run: () => selectedEntries().forEach((e) => void open(e)),
   },
   {
+    id: "file.openInNewTab",
+    title: "Open in New Tab",
+    group: "File",
+    shortcut: "alt+mod+o",
+    enabled: () => selectedEntries().some(isDir),
+    run: () => selectedEntries().filter(isDir).forEach((e) => st().newTab(e.path)),
+  },
+  {
     id: "file.quicklook",
     title: "Quick Look",
     group: "File",

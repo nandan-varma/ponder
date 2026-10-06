@@ -52,6 +52,7 @@ export async function showContextMenu(onItem: boolean) {
   const items: Item[] = onItem
     ? [
         item("file.open"),
+        ...(command("file.openInNewTab").enabled!() ? [item("file.openInNewTab")] : []),
         item("file.quicklook"),
         sep,
         item("open.editor"),
