@@ -9,6 +9,7 @@ import { popupMenu, type Item as MenuEntry } from "../lib/menu";
 import { api, type Place } from "../lib/api";
 import { PIN_ZONE } from "../lib/dnd";
 import { basename } from "../lib/path";
+import { trackMouse } from "../lib/pointer";
 import { rankRecents } from "../lib/visits";
 import { useActiveTab, useStore, type SectionId } from "../lib/store";
 import { attempt } from "../lib/toast";
@@ -266,13 +267,7 @@ function Resizer() {
       className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize"
       onMouseDown={(e) => {
         e.preventDefault();
-        const move = (ev: MouseEvent) => set({ sidebarWidth: Math.min(340, Math.max(170, ev.clientX)) });
-        const up = () => {
-          window.removeEventListener("mousemove", move);
-          window.removeEventListener("mouseup", up);
-        };
-        window.addEventListener("mousemove", move);
-        window.addEventListener("mouseup", up);
+        trackMouse((ev) => set({ sidebarWidth: Math.min(340, Math.max(170, ev.clientX)) }));
       }}
     />
   );

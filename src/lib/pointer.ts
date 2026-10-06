@@ -78,3 +78,13 @@ export function backgroundContextMenu(e: MouseEvent) {
   useStore.getState().select([]);
   void showContextMenu(false);
 }
+
+/** Calls `move` for each mousemove until the button is released (resize handles). */
+export function trackMouse(move: (e: globalThis.MouseEvent) => void) {
+  const up = () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
+}

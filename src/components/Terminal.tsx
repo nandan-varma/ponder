@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { spawn, type IPty } from "tauri-pty";
 import { useListing } from "../lib/listing";
 import { tildify } from "../lib/path";
+import { trackMouse } from "../lib/pointer";
 import { useStore } from "../lib/store";
 import { toast } from "../lib/toast";
 
@@ -98,13 +99,7 @@ export function Terminal() {
           e.preventDefault();
           const startY = e.clientY;
           const startH = height;
-          const move = (ev: MouseEvent) => setHeight(Math.min(window.innerHeight - 200, Math.max(120, startH + startY - ev.clientY)));
-          const up = () => {
-            window.removeEventListener("mousemove", move);
-            window.removeEventListener("mouseup", up);
-          };
-          window.addEventListener("mousemove", move);
-          window.addEventListener("mouseup", up);
+          trackMouse((ev) => setHeight(Math.min(window.innerHeight - 200, Math.max(120, startH + startY - ev.clientY))));
         }}
       />
       <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-[11px] text-muted">
