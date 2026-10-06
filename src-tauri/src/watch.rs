@@ -26,4 +26,8 @@ impl Watchers {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id, debouncer);
         Ok(())
     }
+
+    pub fn unwatch(&self, id: &str) {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
+    }
 }

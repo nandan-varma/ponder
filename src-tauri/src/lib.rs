@@ -269,6 +269,11 @@ fn watch(app: AppHandle, watchers: State<watch::Watchers>, id: String, path: Str
     watchers.watch(app, id, Path::new(&path))
 }
 
+#[tauri::command]
+fn unwatch(watchers: State<watch::Watchers>, id: String) {
+    watchers.unwatch(&id);
+}
+
 #[cfg(target_os = "macos")]
 #[tauri::command]
 fn quick_look(
@@ -508,6 +513,7 @@ pub fn run() {
             git_remote_url,
             search,
             watch,
+            unwatch,
             #[cfg(target_os = "macos")]
             quick_look,
             #[cfg(target_os = "macos")]
