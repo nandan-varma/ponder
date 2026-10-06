@@ -49,7 +49,8 @@ const ordered = (places: Place[], order: string[]) => {
 export function usePlaces() {
   const [places, setPlaces] = useState<[Place[], Place[]]>([[], []]);
   useEffect(() => {
-    const load = () => void api.places().then(setPlaces);
+    // Keeps the last good list if the backend call fails.
+    const load = () => void api.places().then(setPlaces, () => {});
     load();
     // Volumes come and go; refresh when the window regains focus.
     window.addEventListener("focus", load);
