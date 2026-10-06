@@ -153,13 +153,14 @@ impl<'a> Scorer<'a> {
     fn top(&mut self, root: &Path, items: &[Item], scored: &mut [(i32, usize)], limit: usize) -> Vec<Hit> {
         // Shorter paths win ties: `src/app.ts` beats `src/deep/nested/app.ts`. The walk is
         // parallel, so the final key makes the order independent of arrival order.
-        scored.sort_unstable_by(|a, b| {
+        let order = |a: &(i32, usize), b: &(i32, usize)| {
             let (x, y) = (&items[a.1].rel, &items[b.1].rel);
             b.0.cmp(&a.0).then(x.len().cmp(&y.len())).then_with(|| x.cmp(y))
-        });
-        scored
-            .iter()
-            .take(limit)
+        };
+        // Called every CHUNK walked entries: select the best `limit` in linear time, sort only those.
+        let top = if limit < scored.len() { scored.select_nth_unstable_by(limit, order).0 } else { &mut scored[..] };
+        top.sort_unstable_by(order);
+        top.iter()
             .map(|&(score, i)| {
                 let item = &items[i];
                 let mut indices = Vec::new();
