@@ -4,6 +4,7 @@ import { useState } from "react";
 import { glyphs } from "../lib/keys";
 import { useListing } from "../lib/listing";
 import { ancestors, basename, tildify } from "../lib/path";
+import { popupMenu } from "../lib/menu";
 import { useActiveTab, useStore } from "../lib/store";
 import { SearchField } from "./Search";
 import { IconButton } from "./ui";
@@ -19,10 +20,10 @@ export function FolderBar() {
 
   return (
     <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-stroke px-2.5">
-      <IconButton label="Back" shortcut="mod+[" disabled={!tab.back.length} onClick={back}>
+      <IconButton label="Back" shortcut="mod+[" disabled={!tab.back.length} onClick={back} onContextMenu={() => historyMenu(-1)}>
         <ChevronLeft size={17} />
       </IconButton>
-      <IconButton label="Forward" shortcut="mod+]" disabled={!tab.forward.length} onClick={forward}>
+      <IconButton label="Forward" shortcut="mod+]" disabled={!tab.forward.length} onClick={forward} onContextMenu={() => historyMenu(1)}>
         <ChevronRight size={17} />
       </IconButton>
 
@@ -118,5 +119,19 @@ function PathBar({ path, home }: { path: string; home: string }) {
         );
       })}
     </nav>
+  );
+}
+
+/** Back or forward history as a menu, nearest first. */
+function historyMenu(dir: -1 | 1) {
+  const { tabs, activeId, home, go } = useStore.getState();
+  const tab = tabs.find((t) => t.id === activeId);
+  if (!tab) return;
+  const list = dir < 0 ? tab.back.toReversed() : tab.forward;
+  void popupMenu(
+    list.slice(0, 20).map((p, i) => ({
+      text: p === home ? "Home" : basename(p),
+      action: () => go(dir * (i + 1)),
+    })),
   );
 }

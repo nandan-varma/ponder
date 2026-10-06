@@ -8,6 +8,7 @@ export function IconButton({
   active,
   disabled,
   onClick,
+  onContextMenu,
   className,
   children,
 }: {
@@ -16,6 +17,7 @@ export function IconButton({
   active?: boolean;
   disabled?: boolean;
   onClick: () => void;
+  onContextMenu?: () => void;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -26,6 +28,13 @@ export function IconButton({
       aria-pressed={active}
       disabled={disabled}
       onClick={onClick}
+      onContextMenu={
+        onContextMenu &&
+        ((e) => {
+          e.preventDefault();
+          onContextMenu();
+        })
+      }
       className={clsx(
         "grid size-7 shrink-0 place-items-center rounded-lg text-muted transition-colors duration-150",
         "hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-30",
