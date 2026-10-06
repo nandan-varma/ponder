@@ -1,0 +1,209 @@
+import clsx from "clsx";
+import { LoaderCircle, Search, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api, type Hit, type LineHit } from "../lib/api";
+import { open, run } from "../lib/commands";
+import { bump, rankHits } from "../lib/frecency";
+import { glyphs } from "../lib/keys";
+import { useListing } from "../lib/listing";
+import { basename, dirname, tildify } from "../lib/path";
+import { useStore } from "../lib/store";
+import { FileIcon } from "./FileIcon";
+import { Kbd } from "./ui";
+
+type Result = { path: string; isDir: boolean };
+
+/**
+ * One search field: typing narrows the current folder in place (via `store.filter`), while ranked
+ * matches from subfolders and then file contents stream into the panel below.
+ */
+export function SearchField() {
+  const query = useStore((s) => s.filter);
+  const set = useStore((s) => s.set);
+  const home = useStore((s) => s.home);
+  const root = useListing((s) => s.path);
+  const here = useListing((s) => s.entries.length);
+  const input = useRef<HTMLInputElement>(null);
+  const [focused, setFocused] = useState(false);
+  const [names, setNames] = useState<Hit[]>([]);
+  const [lines, setLines] = useState<LineHit[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [active, setActive] = useState(-1);
+  const q = query.trim();
+
+  useEffect(() => {
+    setActive(-1);
+    if (!q) return setNames([]), setLines([]), setBusy(false);
+    let live = true;
+    setBusy(true);
+    // Debounced so fast typing doesn't start a walk per keystroke; the backend cancels superseded runs.
+    const t = setTimeout(() => {
+      let found: LineHit[] = [];
+      setLines([]);
+      api
+        .search(root, q, (e) => {
+          if (!live) return;
+          // Direct children already show in the narrowed listing.
+          if (e.kind === "names") setNames(rankHits(e.hits.filter((h) => h.rel.includes("/"))));
+          else if (e.kind === "content") setLines((found = [...found, ...e.hits]));
+          else setBusy(false);
+        })
+        .catch(() => live && setBusy(false));
+    }, 50);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [root, q]);
+
+  const results: Result[] = [...names, ...lines.map((l) => ({ path: l.path, isDir: false }))];
+
+  useEffect(() => {
+    document.querySelector(`[data-result="${active}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+
+  const toListing = () => {
+    input.current?.blur();
+    run("edit.selectFirst");
+  };
+  const reveal = ({ path, isDir }: Result) => {
+    bump(path);
+    input.current?.blur();
+    if (isDir) useStore.getState().navigate(path);
+    else useStore.getState().navigate(dirname(path), path);
+  };
+  const launch = ({ path, isDir }: Result) => void open({ path, name: basename(path), targetKind: isDir ? "dir" : "file" });
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    e.stopPropagation();
+    const r = results[active];
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!results.length) toListing();
+      else setActive(Math.min(active + 1, results.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActive(Math.max(active - 1, -1));
+    } else if (e.key === "Enter") {
+      if (!r) toListing();
+      else if (e.metaKey) launch(r);
+      else reveal(r);
+    } else if (e.key === "Escape") {
+      if (query) set({ filter: "" });
+      else input.current?.blur();
+    }
+  };
+
+  const row = (i: number) => ({
+    "data-result": i,
+    onMouseMove: () => setActive(i),
+    onClick: () => reveal(results[i]!),
+    className: clsx(
+      "flex h-8 cursor-default items-center gap-2.5 rounded-lg px-2.5 text-[13px]",
+      i === active ? "bg-accent-soft text-fg" : "text-muted",
+    ),
+  });
+
+  return (
+    <div className="relative shrink">
+      <label
+        className={clsx(
+          "flex h-8 w-72 items-center gap-2 rounded-lg px-2.5 transition-[background-color,box-shadow] duration-150",
+          focused ? "bg-hover ring-1 ring-accent/60" : "bg-hover/60 hover:bg-hover",
+        )}
+      >
+        <Search size={14} className={clsx("shrink-0", focused ? "text-accent" : "text-faint")} />
+        <input
+          id="search"
+          ref={input}
+          value={query}
+          onChange={(e) => set({ filter: e.target.value })}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onKeyDown={onKeyDown}
+          placeholder="Search"
+          spellCheck={false}
+          autoComplete="off"
+          className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
+        />
+        {query ? (
+          <button aria-label="Clear search" onClick={() => set({ filter: "" })} className="text-faint hover:text-fg">
+            <X size={13} />
+          </button>
+        ) : (
+          <Kbd shortcut="mod+f" />
+        )}
+      </label>
+
+      {focused && q && (
+        <div
+          onMouseDown={(e) => e.preventDefault()}
+          className="absolute top-full right-0 z-40 mt-1.5 flex max-h-[60vh] w-[min(560px,80vw)] flex-col overflow-hidden rounded-xl border border-stroke bg-popover shadow-[0_24px_60px_-16px_rgb(0_0_0/0.55)] backdrop-blur-2xl [animation:rise_160ms_var(--ease-out)]"
+        >
+          <div className="flex h-8 shrink-0 items-center gap-2 border-b border-stroke px-3 text-[11px] text-faint">
+            <span className={clsx(active === -1 && "text-muted")}>
+              {here} {here === 1 ? "match" : "matches"} in this folder
+            </span>
+            <span className="flex-1" />
+            {busy && <LoaderCircle size={12} className="animate-spin" />}
+            <span>
+              ↑↓ move · ↩ reveal · {glyphs("mod+enter")} open
+            </span>
+          </div>
+          <div className="min-h-0 overflow-y-auto p-1.5">
+            {names.length > 0 && <Heading>In subfolders</Heading>}
+            {names.map((h, i) => (
+              <div key={h.path} {...row(i)}>
+                <FileIcon entry={{ path: h.path, name: basename(h.path), size: 0 }} size={16} />
+                <Highlighted text={h.rel} indices={h.indices} />
+              </div>
+            ))}
+            {lines.length > 0 && <Heading>In file contents</Heading>}
+            {lines.map((l, j) => (
+              <div key={`${l.path}:${l.line}`} {...row(names.length + j)}>
+                <FileIcon entry={{ path: l.path, name: basename(l.path), size: 0 }} size={16} />
+                <span className="w-44 shrink-0 truncate text-fg" title={l.rel}>
+                  {basename(l.path)}
+                  <span className="ml-1 font-mono text-[11px] text-faint">:{l.line}</span>
+                </span>
+                <Snippet text={l.text} query={q} />
+              </div>
+            ))}
+            {!busy && !results.length && (
+              <div className="px-3 py-4 text-center text-xs text-faint">No matches in subfolders of {tildify(root, home)}</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Heading({ children }: { children: React.ReactNode }) {
+  return <div className="px-2.5 pt-2 pb-1 text-[11px] font-semibold text-faint">{children}</div>;
+}
+
+/** Bolds the matched characters; the file name is emphasised over its directory. */
+function Highlighted({ text, indices }: { text: string; indices: number[] }) {
+  const hit = new Set(indices);
+  const nameStart = text.lastIndexOf("/") + 1;
+  return (
+    <span className="min-w-0 flex-1 truncate">
+      {Array.from(text).map((c, i) => (
+        <span key={i} className={hit.has(i) ? "font-semibold text-accent" : i < nameStart ? "text-faint" : "text-fg"}>
+          {c}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A matching line with every case-insensitive occurrence of the query highlighted. */
+function Snippet({ text, query }: { text: string; query: string }) {
+  const parts = text.split(new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "i"));
+  return (
+    <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-faint">
+      {parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded-sm bg-accent-soft px-px text-fg">{p}</mark> : p))}
+    </span>
+  );
+}

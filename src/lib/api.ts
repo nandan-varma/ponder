@@ -1,4 +1,4 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 export type Kind = "dir" | "file" | "symlink";
 
@@ -31,9 +31,23 @@ export interface Hit {
   path: string;
   rel: string;
   isDir: boolean;
+  /** Fuzzy score plus type/depth/recency priors (see `rank.rs`). */
   score: number;
   indices: number[];
 }
+
+export interface LineHit {
+  path: string;
+  rel: string;
+  line: number;
+  text: string;
+}
+
+/** Names batches replace the previous one; content batches append. */
+export type SearchEvent =
+  | { kind: "names"; hits: Hit[]; done: boolean }
+  | { kind: "content"; hits: LineHit[] }
+  | { kind: "done" };
 
 export interface TextPreview {
   text: string;
@@ -54,8 +68,12 @@ export const api = {
   move: (paths: string[], dest: string) => invoke<string[]>("move_items", { paths, dest }),
   readText: (path: string, max = 256 * 1024) => invoke<TextPreview | null>("read_text", { path, max }),
   gitInfo: (dir: string) => invoke<GitInfo | null>("git_info", { dir }),
-  /** `null` when superseded by a newer search. */
-  search: (root: string, query: string, limit = 80) => invoke<Hit[] | null>("search", { root, query, limit }),
+  /** Streams results to `onEvent`; starting another search cancels this one. */
+  search: (root: string, query: string, onEvent: (e: SearchEvent) => void, limit = 60) => {
+    const channel = new Channel<SearchEvent>();
+    channel.onmessage = onEvent;
+    return invoke<void>("search", { root, query, limit, onEvent: channel });
+  },
   watch: (id: string, path: string) => invoke<void>("watch", { id, path }),
   unwatch: (id: string) => invoke<void>("unwatch", { id }),
   /** Resolves to whether the panel is visible afterwards. */

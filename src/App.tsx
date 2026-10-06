@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import { FolderBar } from "./components/FolderBar";
 import { GridView } from "./components/GridView";
 import { ListView } from "./components/ListView";
-import { Palette } from "./components/Palette";
 import { Preview } from "./components/Preview";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
@@ -58,7 +57,6 @@ export default function App() {
           {terminalOpen && <Terminal />}
         </main>
       </div>
-      <Palette />
       <Toasts />
     </div>
   );
@@ -87,7 +85,7 @@ function Content({ dropTarget }: { dropTarget: string | null }) {
       {empty && (
         <div className="pointer-events-none absolute inset-0">
           {filter ? (
-            <Notice icon={<SearchX size={28} strokeWidth={1.5} />} title={`Nothing matches “${filter}”`} detail="Press esc to clear the filter, or ⌘P to search subfolders." />
+            <Notice icon={<SearchX size={28} strokeWidth={1.5} />} title={`Nothing here matches “${filter}”`} detail="Subfolder and content matches appear under the search field. Press esc to clear." />
           ) : (
             <Notice title="Empty folder" detail="Drop files here, or ⌥⌘N for a new file." />
           )}
