@@ -250,6 +250,15 @@ export const commands: Command[] = [
   { id: "app.settings", title: "Settings…", group: "App", shortcut: "mod+,", run: () => st().set({ settingsOpen: true }) },
   { id: "window.newTab", title: "New Tab", group: "Window", shortcut: "mod+t", run: () => st().newTab() },
   { id: "window.closeTab", title: "Close Tab", group: "Window", shortcut: "mod+w", run: () => (st().tabs.length > 1 ? st().closeTab() : getCurrentWindow().close()) },
+  {
+    id: "window.reopenTab",
+    title: "Reopen Closed Tab",
+    group: "Window",
+    shortcut: "mod+shift+t",
+    enabled: () => st().closedTabs.length > 0,
+    run: () => st().reopenTab(),
+  },
+  { id: "window.duplicateTab", title: "Duplicate Tab", group: "Window", run: () => st().duplicateTab() },
   { id: "window.nextTab", title: "Next Tab", group: "Window", shortcut: "ctrl+tab", alt: ["mod+shift+]"], run: () => st().cycleTab(1) },
   { id: "window.prevTab", title: "Previous Tab", group: "Window", shortcut: "ctrl+shift+tab", alt: ["mod+shift+["], run: () => st().cycleTab(-1) },
 ];

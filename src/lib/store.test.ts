@@ -1,5 +1,5 @@
-import { afterEach, expect, test, vi } from "vitest";
-import { coalescedStorage } from "./store";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { coalescedStorage, useStore } from "./store";
 
 afterEach(() => vi.useRealTimers());
 
@@ -22,4 +22,71 @@ test("flush writes immediately and only once", () => {
   s.flush();
   vi.advanceTimersByTime(250);
   expect(setItem).toHaveBeenCalledOnce();
+});
+
+describe("tabs", () => {
+  const paths = () => useStore.getState().tabs.map((t) => t.path);
+  const reset = (...ps: string[]) => {
+    const tabs = ps.map((path, i) => ({ id: String(i), path, back: [], forward: [] }));
+    useStore.setState({ tabs, activeId: "0", closedTabs: [], selection: ["x"] });
+  };
+
+  test("closing a background tab keeps the active tab and selection", () => {
+    reset("/a", "/b");
+    useStore.getState().closeTab("1");
+    expect(paths()).toEqual(["/a"]);
+    expect(useStore.getState().selection).toEqual(["x"]);
+  });
+
+  test("reopen restores the most recently closed tab", () => {
+    reset("/a", "/b", "/c");
+    useStore.getState().closeTab("1");
+    useStore.getState().closeTab("2");
+    useStore.getState().reopenTab();
+    expect(paths()).toEqual(["/a", "/c"]);
+    expect(useStore.getState().activeId).toBe("2");
+    useStore.getState().reopenTab();
+    expect(paths()).toEqual(["/a", "/c", "/b"]);
+  });
+
+  test("close others and close to the right", () => {
+    reset("/a", "/b", "/c", "/d");
+    useStore.getState().closeOtherTabs("1", true);
+    expect(paths()).toEqual(["/a", "/b"]);
+    useStore.setState({ activeId: "0" });
+    useStore.getState().closeOtherTabs("1");
+    expect(paths()).toEqual(["/b"]);
+    expect(useStore.getState().activeId).toBe("1");
+  });
+
+  test("duplicate inserts after the source and activates it", () => {
+    reset("/a", "/b");
+    useStore.getState().duplicateTab("0");
+    expect(paths()).toEqual(["/a", "/a", "/b"]);
+    expect(useStore.getState().activeId).toBe(useStore.getState().tabs[1]!.id);
+  });
+
+  test("move reorders", () => {
+    reset("/a", "/b", "/c");
+    useStore.getState().moveTab("0", 2);
+    expect(paths()).toEqual(["/b", "/c", "/a"]);
+  });
+
+  test("go jumps several history entries", () => {
+    reset("/");
+    const { navigate, go } = useStore.getState();
+    navigate("/a");
+    navigate("/a/b");
+    navigate("/c");
+    go(-3);
+    expect(useStore.getState().tabs[0]).toMatchObject({ path: "/", back: [], forward: ["/a", "/a/b", "/c"] });
+    expect(useStore.getState().selection).toEqual(["/c"]);
+    go(2);
+    expect(useStore.getState().tabs[0]).toMatchObject({ path: "/a/b", back: ["/", "/a"], forward: ["/c"] });
+    go(-1);
+    // Coming out of a subfolder reselects it.
+    expect(useStore.getState().selection).toEqual(["/a/b"]);
+    go(5);
+    expect(useStore.getState().tabs[0]!.path).toBe("/a");
+  });
 });

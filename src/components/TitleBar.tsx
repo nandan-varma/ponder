@@ -1,7 +1,12 @@
+import { closestCenter, DndContext, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dnd-kit/sortable";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import clsx from "clsx";
 import { PanelRight, Plus, SquareTerminal, X } from "lucide-react";
+import { useDropTarget } from "../lib/dnd";
+import { popupMenu, type Item } from "../lib/menu";
 import { basename } from "../lib/path";
-import { useStore } from "../lib/store";
+import { useStore, type Tab } from "../lib/store";
 import { IconButton } from "./ui";
 
 /** Window chrome: tabs live here, beside the traffic lights, like a browser. */
@@ -12,7 +17,13 @@ export function TitleBar() {
   const sidebarWidth = useStore((s) => s.sidebarWidth);
   const previewOpen = useStore((s) => s.previewOpen);
   const terminalOpen = useStore((s) => s.terminalOpen);
-  const { selectTab, closeTab, newTab, toggle } = useStore.getState();
+  const { newTab, toggle, moveTab } = useStore.getState();
+  const dropTarget = useDropTarget();
+  // A small activation distance keeps plain clicks as clicks.
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    if (over && active.id !== over.id) moveTab(String(active.id), tabs.findIndex((t) => t.id === over.id));
+  };
 
   return (
     <header data-tauri-drag-region className="flex h-11 shrink-0 items-center gap-2 pr-2">
@@ -20,36 +31,13 @@ export function TitleBar() {
       <div data-tauri-drag-region style={{ width: sidebarWidth }} className="shrink-0" />
 
       <div data-tauri-drag-region role="tablist" className="flex min-w-0 flex-1 items-center gap-1">
-        {tabs.map((t) => {
-          const active = t.id === activeId;
-          return (
-            <div
-              key={t.id}
-              role="tab"
-              aria-selected={active}
-              title={t.path}
-              onMouseDown={(e) => (e.button === 1 ? closeTab(t.id) : selectTab(t.id))}
-              className={clsx(
-                "group relative flex h-7 max-w-48 min-w-0 flex-1 items-center rounded-lg pr-6 pl-3 text-xs transition-colors duration-150",
-                active ? "bg-raised text-fg" : "text-muted hover:bg-hover hover:text-fg",
-              )}
-            >
-              <span className="truncate">{t.path === home ? "Home" : basename(t.path)}</span>
-              {tabs.length > 1 && (
-                <button
-                  aria-label="Close tab"
-                  onMouseDown={(e) => {
-                    e.stopPropagation();
-                    closeTab(t.id);
-                  }}
-                  className="absolute right-1 grid size-5 place-items-center rounded-md text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-fg"
-                >
-                  <X size={11} />
-                </button>
-              )}
-            </div>
-          );
-        })}
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+          <SortableContext items={tabs.map((t) => t.id)} strategy={horizontalListSortingStrategy}>
+            {tabs.map((t) => (
+              <TabItem key={t.id} tab={t} active={t.id === activeId} closable={tabs.length > 1} label={t.path === home ? "Home" : basename(t.path)} dropping={dropTarget === t.path} />
+            ))}
+          </SortableContext>
+        </DndContext>
         <IconButton label="New tab" shortcut="mod+t" onClick={() => newTab()} className="size-6">
           <Plus size={14} />
         </IconButton>
@@ -64,4 +52,68 @@ export function TitleBar() {
       </IconButton>
     </header>
   );
+}
+
+function TabItem({ tab: t, active, closable, label, dropping }: { tab: Tab; active: boolean; closable: boolean; label: string; dropping: boolean }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: t.id });
+  const { selectTab, closeTab } = useStore.getState();
+  return (
+    <div
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
+      role="tab"
+      aria-selected={active}
+      title={t.path}
+      // Files dragged onto a tab move into its folder.
+      data-drop={t.path}
+      style={{ transform: transform ? `translate3d(${transform.x}px, 0, 0)` : undefined, transition }}
+      onMouseDown={(e) => (e.button === 1 ? closeTab(t.id) : e.button === 0 && selectTab(t.id))}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        void tabMenu(t.id);
+      }}
+      className={clsx(
+        "group relative flex h-7 max-w-48 min-w-0 flex-1 items-center rounded-lg pr-6 pl-3 text-xs transition-colors duration-150",
+        active ? "bg-raised text-fg" : "text-muted hover:bg-hover hover:text-fg",
+        dropping && "bg-accent-soft text-fg ring-1 ring-accent/60",
+        isDragging && "z-10 shadow-lg",
+      )}
+    >
+      <span className="truncate">{label}</span>
+      {closable && (
+        <button
+          aria-label="Close tab"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            closeTab(t.id);
+          }}
+          className="absolute right-1 grid size-5 place-items-center rounded-md text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-fg"
+        >
+          <X size={11} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+async function tabMenu(id: string) {
+  const st = useStore.getState();
+  const i = st.tabs.findIndex((t) => t.id === id);
+  const tab = st.tabs[i];
+  if (!tab) return;
+  const sep: Item = { item: "Separator" };
+  await popupMenu([
+    { text: "New Tab", action: () => st.newTab(tab.path) },
+    { text: "Duplicate Tab", action: () => st.duplicateTab(id) },
+    { text: st.pinned.includes(tab.path) ? "Unpin Folder" : "Pin Folder", action: () => st.togglePin(tab.path) },
+    { text: "Copy Path", action: () => void writeText(tab.path) },
+    sep,
+    { text: "Close Tab", enabled: st.tabs.length > 1, action: () => st.closeTab(id) },
+    { text: "Close Other Tabs", enabled: st.tabs.length > 1, action: () => st.closeOtherTabs(id) },
+    { text: "Close Tabs to the Right", enabled: i < st.tabs.length - 1, action: () => st.closeOtherTabs(id, true) },
+    sep,
+    { text: "Reopen Closed Tab", accelerator: "Cmd+Shift+T", enabled: st.closedTabs.length > 0, action: () => st.reopenTab() },
+  ]);
 }

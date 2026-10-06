@@ -42,6 +42,8 @@ interface State {
   /** Visited folders and opened files: Recent and search ranking (see `visits.ts`). */
   visits: Visits;
   settingsOpen: boolean;
+  /** Recently closed tabs, newest last, for ⇧⌘T. Session only. */
+  closedTabs: Tab[];
 
   // Settings
   appearance: Appearance;
@@ -69,6 +71,13 @@ interface Actions {
   forward(): void;
   newTab(path?: string): void;
   closeTab(id?: string): void;
+  /** Closes every tab but `id`, or only those after it. */
+  closeOtherTabs(id: string, rightOnly?: boolean): void;
+  reopenTab(): void;
+  duplicateTab(id?: string): void;
+  moveTab(id: string, to: number): void;
+  /** Jumps `steps` entries through the active tab's history: negative is back. */
+  go(steps: number): void;
   selectTab(id: string): void;
   cycleTab(delta: number): void;
   select(paths: string[], anchor?: string | null): void;
@@ -106,6 +115,13 @@ export function coalescedStorage<S>(backing: () => Storage, delay = 250): Persis
 const storage = coalescedStorage<unknown>(() => localStorage);
 window.addEventListener("pagehide", storage.flush);
 
+/** The child of `dir` on the way to `p`, if `p` is inside `dir`. */
+export const childToward = (dir: string, p: string) => {
+  const prefix = dir === "/" ? "/" : dir + "/";
+  if (!p.startsWith(prefix) || p === dir) return undefined;
+  return prefix + p.slice(prefix.length).split("/")[0];
+};
+const MAX_CLOSED = 20;
 const uid = () => crypto.randomUUID();
 const newTab = (path: string): Tab => ({ id: uid(), path, back: [], forward: [] });
 
@@ -138,6 +154,7 @@ export const useStore = create<State & Actions>()(
         pinned: [],
         visits: {},
         settingsOpen: false,
+        closedTabs: [],
         appearance: "system",
         blur: 24,
         tint: 1,
@@ -166,19 +183,10 @@ export const useStore = create<State & Actions>()(
           get().visit(path);
         },
         back() {
-          const tab = active();
-          const path = tab?.back.at(-1);
-          if (!tab || path === undefined) return;
-          patchActive({ path, back: tab.back.slice(0, -1), forward: [tab.path, ...tab.forward] });
-          // Finder reselects the folder you came out of.
-          resetSelection(tab.path.startsWith(path) ? tab.path : undefined);
+          get().go(-1);
         },
         forward() {
-          const tab = active();
-          const [path, ...rest] = tab?.forward ?? [];
-          if (!tab || path === undefined) return;
-          patchActive({ path, back: [...tab.back, tab.path], forward: rest });
-          resetSelection();
+          get().go(1);
         },
         newTab(path) {
           const tab = newTab(path ?? active()?.path ?? get().home);
@@ -186,12 +194,64 @@ export const useStore = create<State & Actions>()(
           resetSelection();
         },
         closeTab(id = get().activeId) {
-          const { tabs } = get();
+          const { tabs, activeId } = get();
           if (tabs.length === 1) return;
           const i = tabs.findIndex((t) => t.id === id);
+          if (i < 0) return;
           const next = tabs.filter((t) => t.id !== id);
-          set({ tabs: next, activeId: id === get().activeId ? next[Math.min(i, next.length - 1)]!.id : get().activeId });
+          set((s) => ({
+            tabs: next,
+            activeId: id === s.activeId ? next[Math.min(i, next.length - 1)]!.id : s.activeId,
+            closedTabs: [...s.closedTabs, tabs[i]!].slice(-MAX_CLOSED),
+          }));
+          if (id === activeId) resetSelection();
+        },
+        closeOtherTabs(id, rightOnly) {
+          const { tabs } = get();
+          const i = tabs.findIndex((t) => t.id === id);
+          if (i < 0) return;
+          const gone = tabs.filter((_, j) => j !== i && (!rightOnly || j > i));
+          if (!gone.length) return;
+          const switching = get().activeId !== id && gone.some((t) => t.id === get().activeId);
+          set((s) => ({
+            tabs: s.tabs.filter((t) => !gone.includes(t)),
+            activeId: switching ? id : s.activeId,
+            closedTabs: [...s.closedTabs, ...gone].slice(-MAX_CLOSED),
+          }));
+          if (switching) resetSelection();
+        },
+        reopenTab() {
+          const tab = get().closedTabs.at(-1);
+          if (!tab) return;
+          set((s) => ({ tabs: [...s.tabs, tab], activeId: tab.id, closedTabs: s.closedTabs.slice(0, -1) }));
           resetSelection();
+        },
+        duplicateTab(id = get().activeId) {
+          const { tabs } = get();
+          const i = tabs.findIndex((t) => t.id === id);
+          if (i < 0) return;
+          const copy = { ...tabs[i]!, id: uid() };
+          set({ tabs: tabs.toSpliced(i + 1, 0, copy), activeId: copy.id });
+          resetSelection();
+        },
+        moveTab(id, to) {
+          const { tabs } = get();
+          const i = tabs.findIndex((t) => t.id === id);
+          if (i < 0 || i === to) return;
+          const next = tabs.toSpliced(i, 1);
+          next.splice(Math.max(0, Math.min(to, next.length)), 0, tabs[i]!);
+          set({ tabs: next });
+        },
+        go(steps) {
+          const tab = active();
+          if (!tab || !steps) return;
+          // One timeline: back (oldest first), current, forward (nearest first).
+          const line = [...tab.back, tab.path, ...tab.forward];
+          const at = tab.back.length + steps;
+          if (at < 0 || at >= line.length) return;
+          patchActive({ path: line[at], back: line.slice(0, at), forward: line.slice(at + 1) });
+          // Finder reselects the folder you came out of.
+          resetSelection(steps < 0 ? childToward(line[at]!, tab.path) : undefined);
         },
         selectTab(id) {
           if (id === get().activeId) return;
