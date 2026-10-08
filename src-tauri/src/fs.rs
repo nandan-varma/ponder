@@ -244,6 +244,11 @@ fn copy_with_progress(
         fs::create_dir(to)?;
         for child in fs::read_dir(from)? {
             let child = child?;
+            // Sockets, FIFOs and devices belong to whatever created them; Finder leaves them out too.
+            let ft = child.file_type()?;
+            if !(ft.is_file() || ft.is_dir() || ft.is_symlink()) {
+                continue;
+            }
             if !copy_with_progress(&child.path(), &to.join(child.file_name()), progress, notify, cancelled)? {
                 return Ok(false);
             }
@@ -776,7 +781,7 @@ mod tests {
     }
 
     #[test]
-    fn special_files_fail_instead_of_blocking() {
+    fn special_files_never_block() {
         let d = tempfile::tempdir().unwrap();
         let src = d.path().join("src");
         fs::create_dir(&src).unwrap();
@@ -784,10 +789,15 @@ mod tests {
         mkfifo(&fifo);
         let f = fifo.clone();
         assert!(within_2s(move || read_text(&f, 10)).is_err());
+        fs::write(src.join("kept"), "k").unwrap();
         let dest = d.path().join("dest");
         fs::create_dir(&dest).unwrap();
-        let out = within_2s(move || transfer(&[src], &dest, false, |_| Resolve::Keep));
-        assert!(out.is_err());
+        let (to, f) = (dest.clone(), fifo.clone());
+        assert!(within_2s(move || transfer(&[f], &to, false, |_| Resolve::Keep)).is_err());
+        // Inside a folder they're left out, and the rest is copied.
+        let out = within_2s(move || transfer(&[src], &dest, false, |_| Resolve::Keep)).unwrap();
+        assert!(out.created[0].join("kept").exists());
+        assert!(out.created[0].join("pipe").symlink_metadata().is_err());
     }
 
     #[test]
