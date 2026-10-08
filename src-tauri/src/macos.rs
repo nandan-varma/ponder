@@ -429,17 +429,21 @@ pub fn finder(body: &str, args: &[String]) -> crate::error::Result<()> {
     }
 }
 
-/// Modal warning alert; true when the user picks `action` (the destructive button).
-pub fn confirm(mtm: MainThreadMarker, message: &str, info: &str, action: &str) -> bool {
+/// Modal alert; true when the user picks `action`. A destructive action is a warning whose
+/// default (Return) is Cancel; otherwise `action` is the default.
+pub fn confirm(mtm: MainThreadMarker, message: &str, info: &str, action: &str, destructive: bool) -> bool {
     let alert = NSAlert::new(mtm);
-    alert.setAlertStyle(NSAlertStyle::Warning);
+    alert.setAlertStyle(if destructive { NSAlertStyle::Warning } else { NSAlertStyle::Informational });
     alert.setMessageText(&NSString::from_str(message));
     alert.setInformativeText(&NSString::from_str(info));
-    let destroy = alert.addButtonWithTitle(&NSString::from_str(action));
-    destroy.setHasDestructiveAction(true);
-    // Cancel is the default (Return) so a stray keypress can't destroy work.
-    destroy.setKeyEquivalent(&NSString::from_str(""));
-    alert.addButtonWithTitle(&NSString::from_str("Cancel")).setKeyEquivalent(&NSString::from_str("\r"));
+    let act = alert.addButtonWithTitle(&NSString::from_str(action));
+    let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancel"));
+    if destructive {
+        act.setHasDestructiveAction(true);
+        // Cancel is the default (Return) so a stray keypress can't destroy work.
+        act.setKeyEquivalent(&NSString::from_str(""));
+        cancel.setKeyEquivalent(&NSString::from_str("\r"));
+    }
     alert.runModal() == NSAlertFirstButtonReturn
 }
 

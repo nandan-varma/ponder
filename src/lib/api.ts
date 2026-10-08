@@ -154,8 +154,9 @@ export const api = {
   gitDiscard: (paths: string[]) => invoke<void>("git_discard", { paths }),
   /** The item's page on the repo's web remote, if it has one. */
   gitRemoteUrl: (path: string) => invoke<string | null>("git_remote_url", { path }),
-  /** Native warning alert with a destructive `action` button. */
-  confirm: (message: string, info: string, action: string) => invoke<boolean>("confirm", { message, info, action }),
+  /** Native alert; a destructive `action` is a warning that defaults to Cancel. */
+  confirm: (message: string, info: string, action: string, destructive = true) =>
+    invoke<boolean>("confirm", { message, info, action, destructive }),
   /** Streams results to `onEvent`; starting another search cancels this one. */
   search: (root: string, query: string, filters: Filters, onEvent: (e: SearchEvent) => void, limit = 60) => {
     const channel = new Channel<SearchEvent>();

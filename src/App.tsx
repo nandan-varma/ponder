@@ -28,6 +28,7 @@ import { installMenuBar } from "./lib/menu";
 import { basename } from "./lib/path";
 import { isSettings, useActiveTab, useStore } from "./lib/store";
 import { ignore } from "./lib/log";
+import { checkForUpdates } from "./lib/update";
 
 // xterm is a large chunk only needed once the terminal is opened.
 const Terminal = lazy(() => import("./components/Terminal").then((m) => ({ default: m.Terminal })));
@@ -51,6 +52,8 @@ export default function App() {
     const unFocus = getCurrentWindow().onFocusChanged(({ payload }) => setFocused(payload));
     const unDrop = listenForExternalDrops();
     const unMenu = installMenuBar();
+    // Release builds only: a dev build has no signed release to compare against.
+    if (!import.meta.env.DEV) void checkForUpdates(false);
     return () => {
       void unMenu.then((f) => f());
       void unSettings.then((f) => f?.());

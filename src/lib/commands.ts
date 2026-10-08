@@ -12,6 +12,7 @@ import { isVirtual, useStore } from "./store";
 import { attempt, toast } from "./toast";
 import { transfer } from "./transfer";
 import { canRedo, canUndo, record, step } from "./undo";
+import { checkForUpdates } from "./update";
 
 export interface Command {
   id: string;
@@ -451,6 +452,7 @@ export const commands: Command[] = [
 
   // Window
   { id: "app.settings", title: "Settings…", group: "App", shortcut: "mod+,", run: () => st().openSettings() },
+  { id: "app.update", title: "Check for Updates…", group: "App", run: () => checkForUpdates(true) },
   { id: "window.newTab", title: "New Tab", group: "Window", shortcut: "mod+t", run: () => st().newTab() },
   { id: "window.closeTab", title: "Close Tab", group: "Window", shortcut: "mod+w", run: () => (st().tabs.length > 1 ? st().closeTab() : getCurrentWindow().close()) },
   {

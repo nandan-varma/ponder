@@ -256,11 +256,11 @@ async fn git_remote_url(path: String) -> Result<Option<String>> {
     blocking(move || git::remote_url(Path::new(&path))).await
 }
 
-/// Native warning alert; resolves to whether `action` was chosen.
+/// Native alert; resolves to whether `action` was chosen.
 #[tauri::command]
-async fn confirm(app: AppHandle, message: String, info: String, action: String) -> Result<bool> {
+async fn confirm(app: AppHandle, message: String, info: String, action: String, destructive: bool) -> Result<bool> {
     // The modal can stay up indefinitely; wait for it on the blocking pool, not an async worker.
-    blocking(move || on_main(&app, move |mtm| macos::confirm(mtm, &message, &info, &action))).await
+    blocking(move || on_main(&app, move |mtm| macos::confirm(mtm, &message, &info, &action, destructive))).await
 }
 
 /// Streams ranked name hits, then content hits; a newer search cancels this one.
@@ -461,6 +461,8 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_pty::init())
         .plugin(tauri_plugin_drag::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         // Size, position and full screen survive relaunches. Not decorations or
         // visibility: the overlay title bar and glass are set up in code.
         .plugin(

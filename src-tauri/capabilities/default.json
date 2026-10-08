@@ -22,6 +22,8 @@
     "fs:allow-unwatch",
     "pty:default",
     "drag:default",
-    "log:default"
+    "log:default",
+    "updater:default",
+    "process:allow-restart"
   ]
 }
