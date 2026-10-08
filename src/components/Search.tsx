@@ -7,7 +7,7 @@ import { glyphs } from "../lib/keys";
 import { useListing } from "../lib/listing";
 import { basename, dirname, tildify } from "../lib/path";
 import { parseQuery } from "../lib/query";
-import { useStore } from "../lib/store";
+import { isVirtual, useStore } from "../lib/store";
 import { rankHits } from "../lib/visits";
 import { FileIcon } from "./FileIcon";
 import { Kbd } from "./ui";
@@ -44,7 +44,8 @@ export function SearchField() {
 
   useEffect(() => {
     setActive(-1);
-    if (!q && !filtered) return void api.cancelSearch().catch(ignore("cancel search")), setNames([]), setLines([]), setBusy(false);
+    // A tag view has no subfolders to walk; the query still narrows its listing.
+    if ((!q && !filtered) || isVirtual(root)) return void api.cancelSearch().catch(ignore("cancel search")), setNames([]), setLines([]), setBusy(false);
     let live = true;
     setBusy(true);
     setNames([]);
@@ -196,7 +197,7 @@ export function SearchField() {
                 <Snippet text={l.text} query={q} />
               </button>
             ))}
-            {!busy && !results.length && (
+            {!busy && !results.length && !isVirtual(root) && (
               <div className="px-3 py-4 text-center text-xs text-faint">No matches in subfolders of {tildify(root, home)}</div>
             )}
           </div>
