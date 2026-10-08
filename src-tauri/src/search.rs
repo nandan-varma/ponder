@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc};
@@ -90,7 +91,8 @@ pub struct Filters {
 }
 
 impl Filters {
-    fn accepts(&self, root: &Path, item: &Item) -> bool {
+    /// `has_tag` answers the tag filter, the only check that needs a syscall.
+    fn accepts(&self, item: &Item, has_tag: impl FnOnce(&str) -> bool) -> bool {
         let ext = || {
             let name = item.rel.rsplit('/').next().unwrap_or(&item.rel);
             name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).map(|(_, e)| e.to_ascii_lowercase())
@@ -101,9 +103,13 @@ impl Filters {
             && self.max_size.is_none_or(|n| !item.is_dir && item.size <= n)
             && self.min_age.is_none_or(|n| item.age >= n)
             && self.max_age.is_none_or(|n| item.age <= n)
-            // Last: reading tags is a syscall, the other checks are free.
-            && self.tag.as_ref().is_none_or(|t| crate::tags::read(&root.join(&item.rel)).iter().any(|x| x.name.eq_ignore_ascii_case(t)))
+            // Last: the other checks are free.
+            && self.tag.as_ref().is_none_or(|t| has_tag(t))
     }
+}
+
+fn tagged(path: &Path, tag: &str) -> bool {
+    crate::tags::read(path).iter().any(|x| x.name.eq_ignore_ascii_case(tag))
 }
 
 /// One walk of a root, shared by every search of it: keystrokes during a cold walk
@@ -114,6 +120,8 @@ struct Walk {
     progress: Mutex<Progress>,
     grew: Condvar,
     quit: AtomicBool,
+    /// Paths (relative) carrying the last filtered-for tag, lowercased, once the walk is done.
+    tagged: Mutex<Option<(String, Arc<HashSet<String>>)>>,
 }
 
 #[derive(Default)]
@@ -131,6 +139,37 @@ impl Walk {
     /// Still walking, or finished within the TTL.
     fn fresh(&self) -> bool {
         self.progress().done.as_ref().is_none_or(|(at, _)| at.elapsed() < INDEX_TTL)
+    }
+    /// Entries of the finished walk tagged `tag`. Reading tags is a syscall per entry (~20µs),
+    /// so it's done once per tag and index, on every core, not on each keystroke.
+    fn tagged(&self, tag: &str, items: &[Item]) -> Arc<HashSet<String>> {
+        let tag = tag.to_lowercase();
+        let mut cache = self.tagged.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((t, set)) = cache.as_ref()
+            && *t == tag
+        {
+            return set.clone();
+        }
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let set: HashSet<String> = std::thread::scope(|s| {
+            let handles: Vec<_> = items
+                .chunks(items.len().div_ceil(threads).max(1))
+                .map(|chunk| {
+                    let tag = &tag;
+                    s.spawn(move || {
+                        chunk
+                            .iter()
+                            .filter(|i| tagged(&self.root.join(&i.rel), tag))
+                            .map(|i| i.rel.clone())
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+        });
+        let set = Arc::new(set);
+        *cache = Some((tag, set.clone()));
+        set
     }
 }
 
@@ -177,6 +216,7 @@ impl Search {
             progress: Mutex::default(),
             grew: Condvar::new(),
             quit: AtomicBool::new(false),
+            tagged: Mutex::default(),
         });
         let walk = w.clone();
         std::thread::spawn(move || collect(&walk));
@@ -191,20 +231,35 @@ struct Scorer<'a> {
     pattern: Pattern,
     matcher: Matcher,
     buf: Vec<char>,
+    /// The tag filter's answers, once the walk is done; read per entry before that.
+    tagged: Option<Arc<HashSet<String>>>,
 }
 
 impl<'a> Scorer<'a> {
     fn new(root: &'a Path, query: &str, filters: &'a Filters) -> Self {
         let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-        Self { root, filters, pattern, matcher: Matcher::new(Config::DEFAULT.match_paths()), buf: Vec::new() }
+        Self {
+            root,
+            filters,
+            pattern,
+            matcher: Matcher::new(Config::DEFAULT.match_paths()),
+            buf: Vec::new(),
+            tagged: None,
+        }
     }
     /// `None` when filtered out or not a fuzzy match; an empty query matches everything with its prior.
     fn score(&mut self, item: &Item) -> Option<i32> {
-        if !self.filters.accepts(self.root, item) {
+        if !self.accepts(item) {
             return None;
         }
         let s = self.pattern.score(Utf32Str::new(&item.rel, &mut self.buf), &mut self.matcher)?;
         Some(s as i32 + item.prior)
+    }
+    fn accepts(&self, item: &Item) -> bool {
+        self.filters.accepts(item, |tag| match &self.tagged {
+            Some(set) => set.contains(&item.rel),
+            None => tagged(&self.root.join(&item.rel), tag),
+        })
     }
     /// Best `limit` matches, with highlight indices computed only for those.
     fn top(&mut self, root: &Path, items: &[Item], scored: &mut [(i32, usize)], limit: usize) -> Vec<Hit> {
@@ -261,12 +316,13 @@ pub fn run(
         if !search.is_current(g) {
             return;
         }
-        let items: &[Item] = p.done.as_ref().map_or(&p.items, |(_, all)| all);
-        scored.extend(items[seen..].iter().enumerate().filter_map(|(i, it)| Some((scorer.score(it)?, seen + i))));
-        seen = items.len();
+        // Finished: score the rest below, outside the lock.
         if let Some((_, all)) = &p.done {
             break all.clone();
         }
+        let items = &p.items;
+        scored.extend(items[seen..].iter().enumerate().filter_map(|(i, it)| Some((scorer.score(it)?, seen + i))));
+        seen = items.len();
         if seen >= next_emit {
             next_emit = seen + CHUNK;
             if !emit(Event::Names { hits: scorer.top(root, items, &mut scored, limit), done: false }) {
@@ -274,11 +330,15 @@ pub fn run(
             }
         }
     };
+    if let Some(tag) = &filters.tag {
+        scorer.tagged = Some(walk.tagged(tag, &items));
+    }
+    scored.extend(items[seen..].iter().enumerate().filter_map(|(i, it)| Some((scorer.score(it)?, seen + i))));
     if !search.is_current(g) || !emit(Event::Names { hits: scorer.top(root, &items, &mut scored, limit), done: true }) {
         return;
     }
     let grep = filters.contents != Some(false) && query.chars().count() >= CONTENT_MIN_CHARS;
-    if grep && !content(root, query, filters, &items, search, g, &mut emit) {
+    if grep && !content(root, query, &scorer, &items, search, g, &mut emit) {
         return;
     }
     emit(Event::Done);
@@ -366,7 +426,7 @@ fn within_budget(files: &mut Vec<&Item>, mut budget: u64) {
 fn content(
     root: &Path,
     query: &str,
-    filters: &Filters,
+    scorer: &Scorer,
     items: &[Item],
     search: &Search,
     g: u64,
@@ -375,10 +435,8 @@ fn content(
     let Ok(matcher) = RegexMatcherBuilder::new().case_smart(true).fixed_strings(true).build(query) else {
         return true;
     };
-    let mut files: Vec<&Item> = items
-        .iter()
-        .filter(|i| !i.is_dir && i.size > 0 && i.size <= CONTENT_MAX_SIZE && filters.accepts(root, i))
-        .collect();
+    let mut files: Vec<&Item> =
+        items.iter().filter(|i| !i.is_dir && i.size > 0 && i.size <= CONTENT_MAX_SIZE && scorer.accepts(i)).collect();
     files.sort_by_key(|i| -i.prior);
     files.truncate(CONTENT_MAX_FILES);
     within_budget(&mut files, CONTENT_MAX_BYTES);
@@ -541,6 +599,20 @@ mod tests {
     }
 
     #[test]
+    fn tag_filter_matches_on_cold_and_cached_walks() {
+        let d = tempfile::tempdir().unwrap();
+        for n in ["a.txt", "b.txt"] {
+            fs::write(d.path().join(n), "").unwrap();
+        }
+        crate::tags::set(&[d.path().join("b.txt")], "Ponder Test", true).unwrap();
+        let s = Search::default();
+        let f = Filters { tag: Some("ponder test".into()), ..Default::default() };
+        assert_eq!(names(&collect_filtered(d.path(), "", &f, &s)), ["b.txt"]);
+        // Again on the cached index, through the per-walk tag set.
+        assert_eq!(names(&collect_filtered(d.path(), "txt", &f, &s)), ["b.txt"]);
+    }
+
+    #[test]
     fn priors_break_fuzzy_ties() {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("notes.xml"), "").unwrap();
@@ -601,6 +673,7 @@ mod tests {
             progress: Mutex::default(),
             grew: Condvar::new(),
             quit: AtomicBool::new(false),
+            tagged: Mutex::default(),
         });
         *s.index.lock().unwrap() = Some(w.clone());
         s.cancel();
