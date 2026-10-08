@@ -28,6 +28,8 @@ pub struct ArchiveListing {
 
 /// The first `max` bytes of a file.
 pub fn read_bytes(path: &Path, max: usize) -> Result<Vec<u8>> {
+    crate::fs::regular(path, &std::fs::metadata(path)?)?;
+    let max = max.min(crate::fs::PREVIEW_MAX);
     let mut buf = Vec::with_capacity(max.min(64 * 1024));
     File::open(path)?.take(max as u64).read_to_end(&mut buf)?;
     Ok(buf)
@@ -36,6 +38,7 @@ pub fn read_bytes(path: &Path, max: usize) -> Result<Vec<u8>> {
 /// Lists a zip (incl. jar/whl/…) or tar(.gz) archive without extracting it.
 pub fn list_archive(path: &Path) -> Result<ArchiveListing> {
     let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    crate::fs::regular(path, &std::fs::metadata(path)?)?;
     let file = BufReader::new(File::open(path)?);
     if name.ends_with(".tar") {
         list_tar(file)

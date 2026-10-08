@@ -248,34 +248,67 @@ fn copy_with_progress(
                 return Ok(false);
             }
         }
+        // After the children, whose creation would bump the folder's modification time.
+        copy_metadata(from, to)?;
     } else {
+        regular(from, &meta)?;
         if clone_file(from, to)? {
             progress.current = from.to_string_lossy().into_owned();
             progress.copied = progress.copied.saturating_add(meta.len());
             notify(progress);
             return Ok(!cancelled());
         }
-        let mut input = fs::File::open(from)?;
-        let mut output = fs::OpenOptions::new().write(true).create_new(true).open(to)?;
-        // On the heap: a stack array would be reserved in every recursion frame and overflow
-        // the blocking pool's 2 MiB stacks a few folders deep. Small files get small buffers.
-        let mut buf = vec![0u8; (meta.len() as usize).clamp(1, 1024 * 1024)];
-        progress.current = from.to_string_lossy().into_owned();
-        loop {
-            if cancelled() {
-                return Ok(false);
-            }
-            let n = input.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            output.write_all(&buf[..n])?;
-            progress.copied = progress.copied.saturating_add(n as u64);
-            notify(progress);
-        }
-        output.set_permissions(meta.permissions())?;
+        return stream_file(from, to, meta.len(), progress, notify, cancelled);
     }
     Ok(true)
+}
+
+/// Fails for FIFOs, sockets and devices: opening a FIFO blocks until a writer appears,
+/// and a device can stream forever.
+pub(crate) fn regular(path: &Path, meta: &fs::Metadata) -> Result<()> {
+    if meta.is_file() { Ok(()) } else { Err(Error::Msg(format!("“{}” is not a regular file", path.display()))) }
+}
+
+/// Byte copy for volumes that can't clone, then the metadata a clone would have kept.
+fn stream_file(
+    from: &Path,
+    to: &Path,
+    len: u64,
+    progress: &mut CopyProgress,
+    notify: &mut impl FnMut(&CopyProgress),
+    cancelled: &impl Fn() -> bool,
+) -> Result<bool> {
+    let mut input = fs::File::open(from)?;
+    let mut output = fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    // On the heap: a stack array would be reserved in every recursion frame and overflow
+    // the blocking pool's 2 MiB stacks a few folders deep. Small files get small buffers.
+    let mut buf = vec![0u8; (len as usize).clamp(1, 1024 * 1024)];
+    progress.current = from.to_string_lossy().into_owned();
+    loop {
+        if cancelled() {
+            return Ok(false);
+        }
+        let n = input.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        output.write_all(&buf[..n])?;
+        progress.copied = progress.copied.saturating_add(n as u64);
+        notify(progress);
+    }
+    drop(output);
+    copy_metadata(from, to)?;
+    Ok(true)
+}
+
+/// Permissions, ACLs, timestamps and extended attributes (Finder tags, quarantine), as Finder copies them.
+fn copy_metadata(from: &Path, to: &Path) -> Result<()> {
+    let (from, to) = (c_path(from)?, c_path(to)?);
+    if unsafe { libc::copyfile(from.as_ptr(), to.as_ptr(), std::ptr::null_mut(), libc::COPYFILE_METADATA) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error().into())
+    }
 }
 
 /// The existing item `src` would collide with in `dest`. Same-folder copies
@@ -466,8 +499,13 @@ pub struct TextPreview {
     pub truncated: bool,
 }
 
+/// Upper bound on what a preview reads, whatever the webview asks for.
+pub(crate) const PREVIEW_MAX: usize = 16 * 1024 * 1024;
+
 /// Reads up to `max` bytes as UTF-8; `None` for binary content.
 pub fn read_text(path: &Path, max: usize) -> Result<Option<TextPreview>> {
+    let max = max.min(PREVIEW_MAX);
+    regular(path, &fs::metadata(path)?)?;
     let mut buf = Vec::with_capacity(max.min(64 * 1024));
     let read = fs::File::open(path)?.take(max as u64 + 1).read_to_end(&mut buf)?;
     let truncated = read > max;
@@ -724,6 +762,61 @@ mod tests {
         l.sort_by(|a, b| a.name.cmp(&b.name));
         assert!(l[0].hidden && l[0].kind == Kind::File);
         assert!(!l[1].hidden && l[1].kind == Kind::Dir);
+    }
+
+    fn mkfifo(p: &Path) {
+        assert_eq!(unsafe { libc::mkfifo(c_path(p).unwrap().as_ptr(), 0o644) }, 0);
+    }
+
+    /// Runs `f` on a thread and fails instead of hanging the suite if it blocks.
+    fn within_2s<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(f()));
+        rx.recv_timeout(std::time::Duration::from_secs(2)).expect("blocked")
+    }
+
+    #[test]
+    fn special_files_fail_instead_of_blocking() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("src");
+        fs::create_dir(&src).unwrap();
+        let fifo = src.join("pipe");
+        mkfifo(&fifo);
+        let f = fifo.clone();
+        assert!(within_2s(move || read_text(&f, 10)).is_err());
+        let dest = d.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+        let out = within_2s(move || transfer(&[src], &dest, false, |_| Resolve::Keep));
+        assert!(out.is_err());
+    }
+
+    #[test]
+    fn streamed_copy_keeps_times_and_tags() {
+        let d = tempfile::tempdir().unwrap();
+        let (from, to) = (d.path().join("a"), d.path().join("b"));
+        fs::write(&from, "data").unwrap();
+        crate::tags::set(std::slice::from_ref(&from), "Ponder Test", true).unwrap();
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        fs::File::options().write(true).open(&from).unwrap().set_modified(old).unwrap();
+        let mut progress = CopyProgress { copied: 0, total: 0, current: String::new() };
+        assert!(stream_file(&from, &to, 4, &mut progress, &mut |_| {}, &|| false).unwrap());
+        assert_eq!(fs::read(&to).unwrap(), b"data");
+        assert_eq!(fs::metadata(&to).unwrap().modified().unwrap(), old);
+        assert_eq!(crate::tags::read(&to).len(), 1);
+    }
+
+    #[test]
+    fn copied_folder_keeps_its_modification_time() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("src");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("f"), "x").unwrap();
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        fs::File::open(&src).unwrap().set_modified(old).unwrap();
+        let dest = d.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+        let out = transfer(&[src], &dest, false, |_| Resolve::Keep).unwrap();
+        assert_eq!(fs::metadata(&out.created[0]).unwrap().modified().unwrap(), old);
     }
 
     #[test]
