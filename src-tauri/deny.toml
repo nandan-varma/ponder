@@ -1,0 +1,6 @@
+# `cargo deny check advisories`: the app ships for macOS only, so Linux/Windows-only crates
+# (gtk and friends, pulled in by Tauri's cross-platform deps) are out of the graph.
+[graph]
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+
+[advisories]

@@ -40,7 +40,7 @@ zip = { version = "8.6.0", default-features = false }
 tar = "0.4.46"
 flate2 = "1.1.10"
 libc = "0.2"
-lru = "0.16"
+lru = "0.18.2"
 objc2 = "0.6.5"
 objc2-app-kit = "0.3.2"
 objc2-foundation = "0.3.2"
