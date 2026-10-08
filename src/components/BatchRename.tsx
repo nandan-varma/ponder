@@ -31,6 +31,8 @@ function Body({ close }: { close: () => void }) {
     if (!valid || busy) return;
     setBusy(true);
     const moved: [string, string][] = [];
+    // The item being renamed when one fails; skipped (unchanged) items make `moved` no index for it.
+    let current: string | undefined;
     try {
       // Check the folder again in case a new item appeared while this sheet was open.
       const fresh = await api.listDir(folder);
@@ -42,6 +44,7 @@ function Body({ close }: { close: () => void }) {
       }
       for (const plan of checked) {
         if (plan.error) continue;
+        current = plan.oldName;
         const to = await api.rename(plan.from, plan.name);
         moved.push([plan.from, to]);
       }
@@ -56,7 +59,7 @@ function Body({ close }: { close: () => void }) {
       // Keep successful renames undoable if a later item failed.
       if (moved.length) record(`Rename of ${moved.length} items`, { t: "move", pairs: moved });
       await reload(folder);
-      toast(`Couldn’t rename ${basename(items[moved.length]?.path ?? folder)}: ${String(e)}`, "error");
+      toast(`Couldn’t rename ${current ?? basename(folder)}: ${String(e)}`, "error");
     } finally { setBusy(false); }
   }
 
