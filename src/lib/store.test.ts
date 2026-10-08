@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { childToward, coalescedStorage, FONT_SIZE, isVirtual, tagName, tagPath, PREVIEW_WIDTH, rowHeight, resizedWidth, sanitize, SIDEBAR_WIDTH, useStore } from "./store";
+import { childToward, coalescedStorage, FONT_SIZE, isVirtual, pathLabel, tagName, tagPath, PREVIEW_WIDTH, rowHeight, resizedWidth, sanitize, SIDEBAR_WIDTH, useStore } from "./store";
 
 afterEach(() => vi.useRealTimers());
 
@@ -22,6 +22,14 @@ test("flush writes immediately and only once", () => {
   s.flush();
   vi.advanceTimersByTime(250);
   expect(setItem).toHaveBeenCalledOnce();
+});
+
+test("path labels decode tags and name pseudo-paths", () => {
+  expect(pathLabel(tagPath("My Tag"), "/Users/a")).toBe("My Tag");
+  expect(pathLabel("ponder://settings", "/Users/a")).toBe("Settings");
+  expect(pathLabel("/Users/a", "/Users/a")).toBe("Home");
+  expect(pathLabel("/Users/a/dev", "/Users/a")).toBe("dev");
+  expect(pathLabel("/", "/Users/a")).toBe("/");
 });
 
 describe("tabs", () => {

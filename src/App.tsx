@@ -25,8 +25,7 @@ import { Button } from "./components/ui";
 import { useKeyboard } from "./lib/keyboard";
 import { reload, useDirectorySync, useListing } from "./lib/listing";
 import { installMenuBar } from "./lib/menu";
-import { basename } from "./lib/path";
-import { isSettings, useActiveTab, useStore } from "./lib/store";
+import { isSettings, pathLabel, useActiveTab, useStore } from "./lib/store";
 import { ignore } from "./lib/log";
 import { checkForUpdates } from "./lib/update";
 
@@ -154,6 +153,6 @@ function useWindowTitle() {
   const path = useActiveTab()?.path;
   const home = useStore((s) => s.home);
   useEffect(() => {
-    if (path) void getCurrentWindow().setTitle(path === home ? "Home" : basename(path)).catch(ignore("set title"));
+    if (path) void getCurrentWindow().setTitle(pathLabel(path, home)).catch(ignore("set title"));
   }, [path, home]);
 }

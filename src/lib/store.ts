@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist, type PersistStorage } from "zustand/middleware";
 import { clampWidth, COLUMNS, DEFAULT_COLUMNS, type ColumnId } from "./columns";
 import type { Sort, SortKey } from "./format";
+import { basename } from "./path";
 import { recordVisit, type Visits } from "./visits";
 
 export interface Tab {
@@ -23,6 +24,9 @@ export const isSettings = (path?: string) => path === SETTINGS;
 const TAG = "ponder://tag/";
 export const tagPath = (name: string) => TAG + encodeURIComponent(name);
 export const tagName = (path?: string) => (path?.startsWith(TAG) ? decodeURIComponent(path.slice(TAG.length)) : undefined);
+/** What a tab, the window title or a summary calls `path`: Settings, a tag's name, Home or the folder name. */
+export const pathLabel = (path: string, home: string) =>
+  isSettings(path) ? "Settings" : (tagName(path) ?? (path === home ? "Home" : basename(path)));
 /** Pseudo-paths have no folder on disk to create in, watch or remember. */
 export const isVirtual = (path?: string) => !!path?.startsWith("ponder://");
 export type SectionId = "pinned" | "places" | "tags" | "recent" | "volumes";
