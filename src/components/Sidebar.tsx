@@ -14,6 +14,7 @@ import { trackMouse } from "../lib/pointer";
 import { rankRecents } from "../lib/visits";
 import { isSettings, resizedWidth, tagPath, sidebarCss, SIDEBAR_WIDTH, useActiveTab, useStore, type SectionId } from "../lib/store";
 import { attempt, toast } from "../lib/toast";
+import { ignore } from "../lib/log";
 import { Splitter, useSortSensors } from "./ui";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -76,7 +77,7 @@ function usePlaces() {
   const [places, setPlaces] = useState<[Place[], Place[]]>([[], []]);
   useEffect(() => {
     // Keeps the last good list if the backend call fails.
-    const load = () => void api.places().then(setPlaces, () => {});
+    const load = () => void api.places().then(setPlaces, ignore("load places"));
     load();
     // Volumes come and go; refresh when the window regains focus.
     window.addEventListener("focus", load);
