@@ -7,7 +7,7 @@ import { spawn, type IPty } from "tauri-pty";
 import { useListing } from "../lib/listing";
 import { tildify } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
-import { useStore } from "../lib/store";
+import { isVirtual, useStore } from "../lib/store";
 import { toast } from "../lib/toast";
 import { Splitter } from "./ui";
 
@@ -41,7 +41,11 @@ const quote = (p: string) => `'${p.replaceAll("'", `'\\''`)}'`;
 export function Terminal() {
   const host = useRef<HTMLDivElement>(null);
   const pty = useRef<IPty | null>(null);
-  const [cwd, setCwd] = useState(() => useListing.getState().path);
+  // A tag or Settings view has no folder on disk to start in.
+  const [cwd, setCwd] = useState(() => {
+    const here = useListing.getState().path;
+    return isVirtual(here) ? useStore.getState().home : here;
+  });
   const path = useListing((s) => s.path);
   const home = useStore((s) => s.home);
   const [height, setHeight] = useState(260);
@@ -132,7 +136,7 @@ export function Terminal() {
         <span className="font-medium text-fg">Terminal</span>
         <span className="truncate font-mono">{tildify(cwd, home)}</span>
         <div className="flex-1" />
-        {path !== cwd && (
+        {path !== cwd && !isVirtual(path) && (
           <button onClick={cdHere} className="flex items-center gap-1 rounded-md bg-accent-soft px-2 py-0.5 text-fg">
             <CornerDownLeft size={11} className="text-accent" /> cd to {tildify(path, home)}
           </button>
