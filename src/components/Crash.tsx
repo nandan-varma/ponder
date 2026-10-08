@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { log, revealLog } from "../lib/log";
+import { ignore, log, revealLog } from "../lib/log";
 
 /** Last resort for render errors: shows what broke instead of leaving an empty glass window. */
 export class Crash extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -27,7 +27,7 @@ export class Crash extends Component<{ children: ReactNode }, { error: Error | n
         <div className="flex gap-2">
           <button onClick={() => location.reload()} className="rounded-md bg-accent-strong px-3 py-1 text-xs text-on-accent">Reload</button>
           <button onClick={() => void navigator.clipboard.writeText(report)} className="rounded-md border border-stroke px-3 py-1 text-xs hover:bg-hover">Copy error</button>
-          <button onClick={() => void revealLog().catch(() => {})} className="rounded-md border border-stroke px-3 py-1 text-xs hover:bg-hover">Show log</button>
+          <button onClick={() => void revealLog().catch(ignore("reveal log"))} className="rounded-md border border-stroke px-3 py-1 text-xs hover:bg-hover">Show log</button>
         </div>
       </div>
     );

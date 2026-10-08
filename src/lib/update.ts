@@ -32,7 +32,10 @@ export async function checkForUpdates(manual: boolean) {
     await relaunch();
   } catch (e) {
     log.warn("update check", e);
-    if (manual) toast(`Couldn’t check for updates: ${describe(e)}`, "error");
+    if (!manual) return;
+    // A 404 on latest.json (no release published with updater artifacts yet) surfaces as this.
+    if (describe(e).includes("valid release JSON")) toast("No update information published yet");
+    else toast(`Couldn’t check for updates: ${describe(e)}`, "error");
   } finally {
     checking = false;
   }

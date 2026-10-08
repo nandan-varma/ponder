@@ -82,7 +82,8 @@ jobs:
             Git status, file previews, a terminal, and flexible file operations.
           releaseDraft: true
           prerelease: false
-          args: --target universal-apple-darwin
+          # Updater artifacts need the signing key, so only release builds make them.
+          args: --target universal-apple-darwin --config '{"bundle":{"createUpdaterArtifacts":true}}'
       - name: Prepare notarization key
         env:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
