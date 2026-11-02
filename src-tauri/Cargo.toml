@@ -36,7 +36,7 @@ grep-searcher = "0.1.17"
 grep-regex = "0.1.14"
 tauri-plugin-clipboard-manager = "2.4.1"
 tauri-plugin-window-state = "2"
-zip = { version = "8.6.0", default-features = false }
+zip = { version = "9", default-features = false }
 tar = "0.4.46"
 flate2 = "1.1.10"
 libc = "0.2"

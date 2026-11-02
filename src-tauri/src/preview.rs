@@ -52,7 +52,8 @@ fn list_zip(file: BufReader<File>) -> Result<ArchiveListing> {
     for i in 0..zip.len().min(MAX_ENTRIES) {
         // Metadata only: the central directory is read without inflating anything.
         let f = zip.by_index_raw(i).map_err(|e| Error::Msg(e.to_string()))?;
-        entries.push(ArchiveEntry { name: f.name().to_owned(), size: f.size(), is_dir: f.is_dir() });
+        let name = f.name().map_err(|e| Error::Msg(e.to_string()))?.into_owned();
+        entries.push(ArchiveEntry { name, size: f.size(), is_dir: f.is_dir() });
     }
     Ok(ArchiveListing { truncated: zip.len() > MAX_ENTRIES, entries })
 }
