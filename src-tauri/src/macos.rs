@@ -2,21 +2,24 @@
 
 use std::cell::RefCell;
 use std::ffi::c_int;
+use std::ptr::NonNull;
 use std::sync::OnceLock;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSAutoresizingMaskOptions, NSBitmapImageFileType,
-    NSBitmapImageRep, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSImage, NSPasteboard,
-    NSPasteboardTypeFileURL, NSPasteboardWriting, NSSharingServicePicker, NSTitlebarSeparatorStyle,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow,
-    NSWindowDelegate, NSWindowOrderingMode, NSWorkspace,
+    NSBitmapImageRep, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSImage, NSMenu,
+    NSMenuDidAddItemNotification, NSMenuDidBeginTrackingNotification, NSPasteboard, NSPasteboardTypeFileURL,
+    NSPasteboardWriting, NSSharingServicePicker, NSTitlebarSeparatorStyle, NSVisualEffectBlendingMode,
+    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowOrderingMode,
+    NSWorkspace,
 };
 use objc2_foundation::{
-    NSArray, NSDictionary, NSError, NSFileManager, NSInteger, NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL,
+    NSArray, NSDictionary, NSError, NSFileManager, NSInteger, NSNotification, NSNotificationCenter, NSPoint, NSRect,
+    NSRectEdge, NSSize, NSString, NSURL,
 };
 use objc2_quick_look_thumbnailing::{
     QLThumbnailGenerationRequest, QLThumbnailGenerationRequestRepresentationTypes, QLThumbnailGenerator,
@@ -79,9 +82,54 @@ fn forward_key(event: &NSEvent) -> bool {
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
+// Observer tokens live as long as the app: dropping one drops the observation. Thread-local because
+// AppKit is main-thread only and objc2's tokens are neither `Send` nor `Sync`.
+thread_local! {
+    static MENU_OBSERVERS: RefCell<Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>>> = const { RefCell::new(Vec::new()) };
+}
+
 /// Lets the Quick Look panel forward the keys it doesn't handle to the webview.
 pub fn init(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    show_menu_images();
+}
+
+/// macOS 27 hides menu item images for apps linked against the 27 SDK unless the item asks for
+/// them (NSMenuItem.preferredImageVisibility), and muda only ever sets the image itself — so every
+/// tag dot and Open With icon comes up blank. muda keeps its menu items to itself, so rather than
+/// reaching for them, watch for menus gaining items and for menus about to be shown and opt their
+/// images in. A no-op before macOS 27, where the selector doesn't exist.
+fn show_menu_images() {
+    let center = NSNotificationCenter::defaultCenter();
+    // Items are attached when the menu is built and drawn on a later click: watch both moments.
+    let names = unsafe { [NSMenuDidAddItemNotification, NSMenuDidBeginTrackingNotification] };
+    MENU_OBSERVERS.with_borrow_mut(|observers| {
+        observers.extend(names.into_iter().map(|name| {
+            let block = RcBlock::new(|note: NonNull<NSNotification>| {
+                // Menus are AppKit's main-thread objects and only change there.
+                if MainThreadMarker::new().is_none() {
+                    return;
+                }
+                // SAFETY: AppKit passes the notification it just posted.
+                let menu = unsafe { note.as_ref() }.object().and_then(|o| o.downcast::<NSMenu>().ok());
+                if let Some(menu) = menu {
+                    reveal_images(&menu);
+                }
+            });
+            unsafe { center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) }
+        }));
+    });
+}
+
+/// Makes the images on a menu's items visible, whatever AppKit's default policy is.
+fn reveal_images(menu: &NSMenu) {
+    for item in menu.itemArray().iter() {
+        if item.image().is_none() || !item.respondsToSelector(sel!(setPreferredImageVisibility:)) {
+            continue;
+        }
+        // SAFETY: the selector exists from macOS 27 on; `NSMenuItemImageVisibilityVisible` is 1.
+        let _: () = unsafe { msg_send![&*item, setPreferredImageVisibility: 1isize] };
+    }
 }
 
 struct SourceIvars {

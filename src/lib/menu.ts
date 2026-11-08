@@ -11,11 +11,10 @@ import {
   type PredefinedMenuItemOptions,
   type SubmenuOptions,
 } from "@tauri-apps/api/menu";
-import type { LucideIcon } from "lucide-react";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { api, iconUrl } from "./api";
 import { describe, log } from "./log";
-import { commandIcon, glyph, onSchemeChange, tagGlyph } from "./menuIcons";
+import { tagGlyph } from "./menuIcons";
 import { tagLabels } from "./tags";
 import { command, commands, run, runFromMenu, toggleTag, type Command } from "./commands";
 import { blockedInSettings, isEditable, modalOpen } from "./keyboard";
@@ -34,8 +33,8 @@ export const accelerator = (s?: string) => s?.split("+").map((p) => ACCEL[p] ?? 
 export const menuAccelerator = (c: Pick<Command, "shortcut" | "alt">) =>
   accelerator([c.shortcut, ...(c.alt ?? [])].find((k) => k && /(^|\+)(mod|ctrl)\+./.test(k)));
 
-/** `glyph` is drawn into the item's icon when the menu is built. */
-export type Item = (MenuItemOptions | CheckMenuItemOptions | PredefinedMenuItemOptions | SubmenuOptions | IconMenuItemOptions) & { glyph?: LucideIcon };
+/** An item for the menu bar or a popup menu. Items carrying an `icon` are built as icon items. */
+export type Item = MenuItemOptions | CheckMenuItemOptions | PredefinedMenuItemOptions | SubmenuOptions | IconMenuItemOptions;
 const sep: Item = { item: "Separator" };
 
 /**
@@ -46,7 +45,6 @@ function item(id: string, title?: string): Item {
   const c = command(id);
   return {
     text: title ?? c.title,
-    glyph: commandIcon(id),
     accelerator: accelerator(c.shortcut),
     enabled: c.enabled?.() ?? true,
     action: () => run(id),
@@ -152,10 +150,7 @@ const popupResources: Resource[] = [];
  */
 async function materialize(items: Item[]): Promise<(MenuItem | CheckMenuItem | Submenu | IconMenuItem | PredefinedMenuItem)[]> {
   return Promise.all(
-    items.map(async ({ glyph: g, ...o }) => {
-      // A glyph becomes the icon unless the item has its own (an app icon) or a checkmark.
-      const icon = !("checked" in o) && !("icon" in o && o.icon) ? await glyph(g) : undefined;
-      if (icon) Object.assign(o, { icon });
+    items.map(async (o) => {
       const r =
         "item" in o
           ? await PredefinedMenuItem.new(o)
@@ -215,11 +210,9 @@ const blocked = (c: Command) =>
 
 /** The macOS menu bar, generated from the command registry. */
 export async function installMenuBar() {
-  const live: [Command, MenuItem | IconMenuItem][] = [];
+  const live: [Command, MenuItem][] = [];
   const barItem = async (c: Command, run = () => !blocked(c) && runFromMenu(c.id)) => {
-    const options = { id: c.id, text: c.title, accelerator: menuAccelerator(c), action: run };
-    const icon = await glyph(commandIcon(c.id));
-    const m = icon ? await IconMenuItem.new({ ...options, icon }) : await MenuItem.new(options);
+    const m = await MenuItem.new({ id: c.id, text: c.title, accelerator: menuAccelerator(c), action: run });
     live.push([c, m]);
     return m;
   };
@@ -269,7 +262,7 @@ export async function installMenuBar() {
   await help.setAsHelpMenuForNSApp();
 
   // Mirror enabled state (selection, current folder) into the menu bar.
-  const shown = new Map<MenuItem | IconMenuItem, boolean>();
+  const shown = new Map<MenuItem, boolean>();
   const refresh = () => {
     for (const [c, m] of live) {
       // Undo/Redo stay enabled in text fields, where they edit the text.
@@ -283,12 +276,7 @@ export async function installMenuBar() {
   const unsubs = [useStore.subscribe(refresh), useListing.subscribe(refresh), useJournal.subscribe(refresh)];
   document.addEventListener("focusin", refresh);
   document.addEventListener("focusout", refresh);
-  // Glyphs are drawn in the menu's text color; redraw them for the new appearance.
-  const unscheme = onSchemeChange(() => {
-    for (const [c, m] of live) if (m instanceof IconMenuItem) void glyph(commandIcon(c.id)).then((icon) => icon && m.setIcon(icon));
-  });
   return () => {
-    unscheme();
     unsubs.forEach((u) => u());
     document.removeEventListener("focusin", refresh);
     document.removeEventListener("focusout", refresh);

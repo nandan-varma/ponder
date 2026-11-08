@@ -45,7 +45,7 @@ const tagIcon = (color: number) =>
     return (
       <span className={clsx("grid shrink-0 place-items-center", className)} style={{ width: size, height: size }}>
         <span
-          className={clsx("size-2.5 rounded-full", !color && "border-[1.5px] border-current")}
+          className={clsx("size-3 rounded-full", !color && "border-[1.5px] border-current")}
           style={{ background: tagCss(color) ?? undefined }}
         />
       </span>
