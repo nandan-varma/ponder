@@ -10,8 +10,9 @@ Developer-focused file manager for macOS. Tauri 2 + React 19 + TypeScript + Tail
 
 ## GitHub
 - `.github/workflows/ci.yml` runs frontend checks on Linux for frontend changes.
-- `.github/workflows/native.yml` runs Rust checks on macOS for native PRs, pushes to master, or manually, and `cargo deny check advisories` (`src-tauri/deny.toml`, macOS targets only).
-- `.github/workflows/release.yml` (manual, on master: `gh workflow run release.yml`) tags `v<version>` and builds a signed universal macOS app into a draft GitHub release and submits the DMG for notarization without waiting. `.github/workflows/staple.yml` (manual, tag input) staples the accepted DMG; publish the draft after it. Signing requires the seven secrets documented in `README.md` (two sign updater archives; published releases are what `src/lib/update.ts` installs).
+- `.github/workflows/native.yml` runs Rust checks (fmt, clippy -D warnings, tests, bindings freshness) on macOS for native PRs, pushes to master, or manually.
+- `.github/workflows/advisories.yml` runs `cargo deny check advisories` (`src-tauri/deny.toml`, Apple Silicon only) when `Cargo.lock` changes and weekly.
+- `.github/workflows/release.yml` (manual, on master: `gh workflow run release.yml`) runs `ci.yml` and `native.yml` (reusable via `workflow_call`) in parallel with a signed Apple Silicon (`aarch64-apple-darwin`) build that Tauri notarizes and staples, uploads the DMG + updater archive + `latest.json` to a draft release tagged `v<version>`, and publishes it once every job passes. Signing requires the seven secrets documented in `README.md` (two sign updater archives; published releases are what `src/lib/update.ts` installs).
 - Dependabot groups monthly npm, Cargo, and Actions updates.
 
 ## Layout

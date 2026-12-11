@@ -13,12 +13,14 @@ on:
       - 'rust-toolchain.toml'
       - '.github/workflows/native.yml'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
+# Inside a release, github.workflow is the caller's name, so its checks never cancel a push's.
 concurrency:
-  group: native-${{ github.ref }}
+  group: ${{ github.workflow }}-native-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -46,12 +48,3 @@ jobs:
           git add --intent-to-add src/lib/bindings
           git diff --exit-code -- src/lib/bindings
 
-  advisories:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          manifest-path: src-tauri/Cargo.toml
-          command: check advisories

@@ -2,6 +2,7 @@ name: Release macOS
 
 # Started from master (`gh workflow run release.yml`), not by a tag push: master-scoped caches carry over
 # to the next release, while a tag's cache is unreadable by later tags. The tag comes from package.json.
+# The checks and the build run in parallel; the release is published only when all of them pass.
 on:
   workflow_dispatch:
 
@@ -13,11 +14,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  macos:
+  frontend:
+    if: github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/ci.yml
+
+  native:
+    if: github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/native.yml
+
+  build:
     if: github.ref == 'refs/heads/master'
     runs-on: macos-26
-    # Builds take ~8 min. Apple's notary queue is never waited on here, so a slow queue can't bill this runner.
-    timeout-minutes: 20
+    # ~4 min of release build plus Apple's notary queue, which is usually a few minutes.
+    timeout-minutes: 40
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
       - name: Verify signing secrets
@@ -54,36 +65,14 @@ jobs:
         shell: bash
       - name: Install pinned Rust toolchain
         run: rustup toolchain install
-      # Release-profile artifacts for both architectures, separate from Native checks' debug cache.
+      # Release-profile artifacts, separate from Native checks' debug cache.
       - uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: src-tauri -> target
           shared-key: release
       - run: npm ci --no-audit --no-fund
-      - run: npm run check
-      - id: tauri
-        uses: tauri-apps/tauri-action@action-v1.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          # Signs the updater archive; tauri-action uploads it with latest.json, which the app polls.
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        # No API key here: tauri signs only. Notarizing the DMG below covers the app inside it.
-        with:
-          tagName: ${{ steps.tag.outputs.tag }}
-          commitish: ${{ github.sha }}
-          releaseName: Ponder ${{ steps.tag.outputs.tag }}
-          releaseBody: |
-            Ponder ${{ steps.tag.outputs.tag }} for macOS 13.3 or later.
-
-            A keyboard-first file manager with native Quick Look, smart search,
-            Git status, file previews, a terminal, and flexible file operations.
-          releaseDraft: true
-          prerelease: false
-          # Updater artifacts need the signing key, so only release builds make them.
-          args: --target universal-apple-darwin --config '{"bundle":{"createUpdaterArtifacts":true}}'
+      # Tauri notarizes and staples the app with this App Store Connect key, so the DMG and the
+      # updater archive both carry a stapled app. The key lives only in the runner's temp dir.
       - name: Prepare notarization key
         env:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
@@ -93,21 +82,39 @@ jobs:
           printf '%s' "$APPLE_API_KEY_P8" > "$key_path"
           chmod 600 "$key_path"
           echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
-      - name: Submit the DMG for notarization
-        timeout-minutes: 10
+      - uses: tauri-apps/tauri-action@action-v1.0.0
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          ARTIFACT_PATHS: ${{ steps.tauri.outputs.artifactPaths }}
-          TAG: ${{ steps.tag.outputs.tag }}
-        # Submit without --wait: Apple's queue can take minutes or hours. Staple workflow finishes the release.
-        run: |
-          dmg=$(jq -r '.[] | select(endswith(".dmg"))' <<<"$ARTIFACT_PATHS")
-          id=$(xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --output-format json | jq -r .id)
-          [ -n "$id" ] && [ "$id" != null ]
-          {
-            echo "### Notarization submitted"
-            echo "Submission \`$id\` for \`$(basename "$dmg")\`."
-            echo "When Apple accepts it, run **Staple release** for \`$TAG\` (\`gh workflow run staple.yml -f tag=$TAG\`), then publish the draft."
-          } >> "$GITHUB_STEP_SUMMARY"
-        shell: bash
+          # Signs the updater archive; tauri-action uploads it with latest.json, which the app polls.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ steps.tag.outputs.tag }}
+          commitish: ${{ github.sha }}
+          releaseName: Ponder ${{ steps.tag.outputs.tag }}
+          releaseBody: |
+            Ponder ${{ steps.tag.outputs.tag }} for Apple Silicon Macs, macOS 13.3 or later.
+
+            A keyboard-first file manager with native Quick Look, smart search,
+            Git status, file previews, a terminal, and flexible file operations.
+          # A draft until the publish job, so a failed check never ships an update.
+          releaseDraft: true
+          prerelease: false
+          # Updater artifacts need the signing key, so only release builds make them.
+          args: --target aarch64-apple-darwin --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+  # Publishing is what installed copies update from (latest.json follows the latest published release).
+  publish:
+    needs: [frontend, native, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

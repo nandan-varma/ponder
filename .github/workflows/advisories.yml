@@ -1,0 +1,36 @@
+name: Advisories
+
+# Advisories are published without any commit here, so this runs weekly as well as on dependency changes.
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'src-tauri/Cargo.lock'
+      - 'src-tauri/deny.toml'
+      - '.github/workflows/advisories.yml'
+  pull_request:
+    paths:
+      - 'src-tauri/Cargo.lock'
+      - 'src-tauri/deny.toml'
+      - '.github/workflows/advisories.yml'
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advisories-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: src-tauri/Cargo.toml
+          command: check advisories
