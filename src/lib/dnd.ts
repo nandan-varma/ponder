@@ -105,7 +105,7 @@ function springLoader(onOpen: () => void) {
         hover = raw;
       }
       const openable =
-        accepted && hit?.spring && raw !== null && raw !== PIN_ZONE && raw !== TERMINAL_ZONE &&
+        useStore.getState().springLoad && accepted && hit?.spring && raw !== null && raw !== PIN_ZONE && raw !== TERMINAL_ZONE &&
         !isTrashPath(raw) && tagName(raw) === undefined;
       if (openable && !timer) {
         timer = window.setTimeout(() => {

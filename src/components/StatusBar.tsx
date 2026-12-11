@@ -12,6 +12,7 @@ export function StatusBar() {
   const selection = useStore((s) => s.selection);
   const cut = useStore((s) => s.cut);
   const showHidden = useStore((s) => s.showHidden);
+  const sizeUnits = useStore((s) => s.sizeUnits);
   const copy = useCopyProgress();
 
   // Summing is cheap but this bar re-renders with every copy tick; only redo it when the sums change.
@@ -34,7 +35,7 @@ export function StatusBar() {
     <footer className="flex h-7 shrink-0 items-center gap-3 glass-divider-top px-3.5 text-caption text-faint tabular-nums">
       <span>
         {selection.length ? `${selection.length} of ${entries.length} selected` : count}
-        {files > 0 && ` · ${formatSize(bytes)}`}
+        {files > 0 && ` · ${formatSize(bytes, sizeUnits)}`}
       </span>
       {cut && <span className="text-accent">{cut.length} cut · ⌘V to move · esc to cancel</span>}
       {copy && (

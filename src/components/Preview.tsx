@@ -102,6 +102,7 @@ function Resizer() {
 
 function EntryPreview({ entry }: { entry: Entry }) {
   const ext = extname(entry.name);
+  const units = useStore((s) => s.sizeUnits);
   const folder = isDir(entry);
   const media = !folder && (IMAGE.has(ext) || VIDEO.has(ext) || AUDIO.has(ext) || ext === "pdf");
   // Images and videos report their size once decoded; the row is reserved so it doesn't pop in.
@@ -143,7 +144,7 @@ function EntryPreview({ entry }: { entry: Entry }) {
         </div>
         <Meta label="Kind" value={kindLabel(entry)} />
         {dimensioned && <Meta label="Dimensions" value={dims ?? "—"} />}
-        {!folder && <Meta label="Size" value={`${formatSize(entry.size)}${entry.size >= 1000 ? ` (${entry.size.toLocaleString()} bytes)` : ""}`} />}
+        {!folder && <Meta label="Size" value={`${formatSize(entry.size, units)}${entry.size >= (units === "binary" ? 1024 : 1000) ? ` (${entry.size.toLocaleString()} bytes)` : ""}`} />}
         <Meta label="Modified" value={formatDate(entry.modified)} />
         <Meta label="Created" value={formatDate(entry.created)} />
         <Meta label="Where" value={entry.path} mono />
@@ -354,6 +355,7 @@ function Table({ text, sep }: { text: string; sep: string }) {
 }
 
 function Hex({ entry }: { entry: Entry }) {
+  const units = useStore((s) => s.sizeUnits);
   const bytes = useAsync(() => api.readBytes(entry.path, HEX_MAX), [entry.path]);
   if (!bytes?.length)
     return (
@@ -364,7 +366,7 @@ function Hex({ entry }: { entry: Entry }) {
   return (
     <>
       <Bar>
-        Binary · first {formatSize(bytes.length)}
+        Binary · first {formatSize(bytes.length, units)}
       </Bar>
       <div className="px-3 py-2 font-mono text-2xs leading-[1.6] whitespace-pre select-text">
         {hexRows(bytes).map((r) => (
@@ -408,6 +410,7 @@ function FontSample({ entry }: { entry: Entry }) {
 }
 
 function Archive({ entry }: { entry: Entry }) {
+  const units = useStore((s) => s.sizeUnits);
   const list = useAsync<ArchiveListing>(() => api.listArchive(entry.path), [entry.path]);
   if (list === undefined) return <Loading />;
   if (!list)
@@ -421,7 +424,7 @@ function Archive({ entry }: { entry: Entry }) {
   return (
     <>
       <Bar>
-        {list.truncated ? `first ${list.entries.length}` : files.length.toLocaleString()} files · {formatSize(total)} uncompressed
+        {list.truncated ? `first ${list.entries.length}` : files.length.toLocaleString()} files · {formatSize(total, units)} uncompressed
       </Bar>
       <ul className="px-3 py-1.5 text-caption">
         {list.entries.map((e) => (
@@ -429,7 +432,7 @@ function Archive({ entry }: { entry: Entry }) {
             <span className={`min-w-0 flex-1 truncate font-mono ${e.isDir ? "text-faint" : "text-muted"}`} title={e.name}>
               {e.name}
             </span>
-            {!e.isDir && <span className="shrink-0 text-faint">{formatSize(e.size)}</span>}
+            {!e.isDir && <span className="shrink-0 text-faint">{formatSize(e.size, units)}</span>}
           </li>
         ))}
       </ul>
@@ -438,6 +441,7 @@ function Archive({ entry }: { entry: Entry }) {
 }
 
 function FolderSummary({ entry }: { entry: Entry }) {
+  const units = useStore((s) => s.sizeUnits);
   const list = useAsync(() => api.listDir(entry.path), [entry.path]);
   const visible = list?.filter((e) => !e.hidden) ?? [];
   const dirs = visible.filter(isDir).length;
@@ -462,7 +466,7 @@ function FolderSummary({ entry }: { entry: Entry }) {
               {files.length > 0 && `${files.length} ${files.length === 1 ? "file" : "files"}`}
               {!visible.length && "Empty"}
             </div>
-            {files.length > 0 && <div className="text-faint">{formatSize(files.reduce((n, e) => n + e.size, 0))} in files at this level</div>}
+            {files.length > 0 && <div className="text-faint">{formatSize(files.reduce((n, e) => n + e.size, 0), units)} in files at this level</div>}
             {latest > 0 && <div className="text-faint">Last change {formatDate(latest)}</div>}
             {list.length > visible.length && <div className="text-faint">+{list.length - visible.length} hidden</div>}
           </div>

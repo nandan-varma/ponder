@@ -34,6 +34,13 @@ it("formats sizes in decimal units", () => {
   expect(formatSize(2_000_000_000)).toBe("2 GB");
 });
 
+it("formats sizes in binary units when asked", () => {
+  expect(formatSize(1023, "binary")).toBe("1023 bytes");
+  expect(formatSize(1024, "binary")).toBe("1 KiB");
+  expect(formatSize(1536, "binary")).toBe("1.5 KiB");
+  expect(formatSize(1024 * 1024, "binary")).toBe("1 MiB");
+});
+
 it("formats relative days", () => {
   const now = new Date(2026, 9, 5, 12);
   expect(formatDate(new Date(2026, 9, 5, 9).getTime(), now)).toMatch(/^Today at/);

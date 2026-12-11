@@ -4,17 +4,24 @@ import { extname } from "./path";
 
 const sizeFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
-/** Finder uses decimal units (1 KB = 1000 bytes). */
-export function formatSize(bytes: number) {
-  if (bytes < 1000) return `${bytes} byte${bytes === 1 ? "" : "s"}`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let v = bytes / 1000;
+/** Decimal units as Finder shows them (1 KB = 1000 bytes), or binary (1 KiB = 1024). */
+export type SizeUnits = "decimal" | "binary";
+
+const UNITS: Record<SizeUnits, { base: number; names: string[] }> = {
+  decimal: { base: 1000, names: ["KB", "MB", "GB", "TB"] },
+  binary: { base: 1024, names: ["KiB", "MiB", "GiB", "TiB"] },
+};
+
+export function formatSize(bytes: number, units: SizeUnits = "decimal") {
+  const { base, names } = UNITS[units];
+  if (bytes < base) return `${bytes} byte${bytes === 1 ? "" : "s"}`;
+  let v = bytes / base;
   let i = 0;
-  while (v >= 1000 && i < units.length - 1) {
-    v /= 1000;
+  while (v >= base && i < names.length - 1) {
+    v /= base;
     i++;
   }
-  return `${sizeFmt.format(v)} ${units[i]}`;
+  return `${sizeFmt.format(v)} ${names[i]}`;
 }
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });

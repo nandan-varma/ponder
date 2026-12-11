@@ -6,7 +6,7 @@ import { arrayMove, horizontalListSortingStrategy, SortableContext, useSortable 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isApp, isDir, type Entry, type GitStatus } from "../lib/api";
 import { clampWidth, COLUMN_IDS, COLUMNS, columnWidth, fitWidth, NAME_MIN, toggleColumn, type ColumnId } from "../lib/columns";
-import { defaultAsc, formatAge, formatDate, formatSize, kindLabel, type SortKey } from "../lib/format";
+import { defaultAsc, formatAge, formatDate, formatSize, kindLabel, type SizeUnits, type SortKey } from "../lib/format";
 import { useListing } from "../lib/listing";
 import { popupMenu } from "../lib/menu";
 import { extname } from "../lib/path";
@@ -37,6 +37,7 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
   const template = useMemo(() => templateWithVars(cols, widths), [cols, widths]);
   const row = useStore((s) => rowHeight(s.density, s.fontSize));
   const absolute = useStore((s) => s.dateFormat === "absolute");
+  const sizeUnits = useStore((s) => s.sizeUnits);
   const badges = useStore((s) => s.gitBadges);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
@@ -139,6 +140,7 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
                 dropping={dropTarget === entry.path}
                 git={badges ? git?.status[entry.name] : undefined}
                 absolute={absolute}
+                units={sizeUnits}
               />
             );
           })}
@@ -175,7 +177,7 @@ function SkeletonRows({ cols, template }: { cols: ColumnId[]; template: string }
 }
 
 /** Plain-text cell value, shared by rendering and auto-fit. */
-function cellText(id: ColumnId, e: Entry, absolute: boolean) {
+function cellText(id: ColumnId, e: Entry, absolute: boolean, units: SizeUnits) {
   const date = absolute ? formatDate : formatAge;
   const folder = isDir(e);
   switch (id) {
@@ -184,7 +186,7 @@ function cellText(id: ColumnId, e: Entry, absolute: boolean) {
     case "created":
       return date(e.created);
     case "size":
-      return folder ? "" : formatSize(e.size);
+      return folder ? "" : formatSize(e.size, units);
     case "kind":
       return kindLabel(e);
     case "ext":
@@ -328,7 +330,8 @@ function ResizeHandle({ id }: { id: ColumnId }) {
   const onDoubleClick = () => {
     const entries = useListing.getState().entries;
     const { columnWidths, set } = useStore.getState();
-    set({ columnWidths: { ...columnWidths, [id]: fitWidth(id, entries.map((e) => cellText(id, e, useStore.getState().dateFormat === "absolute")), measurer()) } });
+    const { dateFormat, sizeUnits } = useStore.getState();
+    set({ columnWidths: { ...columnWidths, [id]: fitWidth(id, entries.map((e) => cellText(id, e, dateFormat === "absolute", sizeUnits)), measurer()) } });
   };
   const width = useStore((s) => columnWidth(id, s.columnWidths));
   return (
@@ -375,8 +378,10 @@ const Row = memo(function Row({
   count,
   tabbable,
   absolute,
+  units,
 }: {
   absolute: boolean;
+  units: SizeUnits;
   entry: Entry;
   index: number;
   count: number;
@@ -454,7 +459,7 @@ const Row = memo(function Row({
             title={id === "modified" ? formatDate(entry.modified) : id === "created" ? formatDate(entry.created) : undefined}
             className={clsx("truncate px-2 text-xs text-muted tabular-nums", COLUMNS[id].right && "text-right")}
           >
-            {cellText(id, entry, absolute)}
+            {cellText(id, entry, absolute, units)}
           </span>
         ),
       )}

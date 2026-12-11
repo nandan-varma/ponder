@@ -472,17 +472,17 @@ export const commands: Command[] = [
 ];
 
 export const command = (id: string) => commands.find((c) => c.id === id)!;
-/** Runs a command, surfacing any thrown or rejected error as a toast. */
+/** Runs a command, surfacing any thrown or rejected error as a toast. Resolves when the command finishes. */
 export const run = (id: string) => exec(command(id));
 const exec = (c: Command) =>
-  void (async () => c.run())().catch((e: unknown) => toast(String(e), "error"));
+  (async () => c.run())().catch((e: unknown) => toast(String(e), "error"));
 
 let lastKey = { id: "", at: 0 };
 
 /** Runs a command for a keystroke. Shortcuts are owned by the keydown handler. */
 export function runFromKey(c: Command) {
   lastKey = { id: c.id, at: performance.now() };
-  if (c.enabled?.() !== false) exec(c);
+  if (c.enabled?.() !== false) void exec(c);
 }
 
 /**
@@ -492,7 +492,7 @@ export function runFromKey(c: Command) {
 export function runFromMenu(id: string) {
   if (lastKey.id === id && performance.now() - lastKey.at < 300) return;
   const c = command(id);
-  if (c.enabled?.() !== false) exec(c);
+  if (c.enabled?.() !== false) void exec(c);
 }
 
 let lookVisible = false;

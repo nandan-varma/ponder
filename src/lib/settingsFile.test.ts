@@ -10,6 +10,10 @@ describe("settings file", () => {
     expect(json.tabs).toBeUndefined();
   });
 
+  it("fills settings added after a file was written", () => {
+    expect(parse("{}")).toMatchObject({ autoUpdate: true, springLoad: true, sizeUnits: "decimal" });
+  });
+
   it("keeps valid edits and falls back on bad values and unknown keys", () => {
     const s = parse(JSON.stringify({ accentHue: 145, density: "huge", confirmTrash: true, bogus: 1 }));
     expect(s.accentHue).toBe(145);

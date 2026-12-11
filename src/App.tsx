@@ -50,10 +50,14 @@ export default function App() {
     // Finding Home is all the first render waits for: one IPC. The settings file is applied
     // when it lands, and index.html has already painted its mirrored appearance values.
     const unSettings = homeDir()
-      .then((h) => {
+      .then(async (h) => {
         useStore.getState().init(h);
         markStartup("ready");
-        return syncSettingsFile(h).catch((e: unknown) => (toast(`Settings file: ${String(e)}`, "error"), undefined));
+        const stop = await syncSettingsFile(h).catch((e: unknown) => (toast(`Settings file: ${String(e)}`, "error"), undefined));
+        // Release builds only: a dev build has no signed release to compare against. The
+        // settings file decides whether this launch should look for one.
+        if (!import.meta.env.DEV && useStore.getState().autoUpdate) void checkForUpdates(false);
+        return stop;
       })
       .catch((e: unknown) => setStartError(String(e)));
     const unFocus = getCurrentWindow().onFocusChanged(({ payload }) => setFocused(payload));
@@ -62,8 +66,6 @@ export default function App() {
     let stopMenu: (() => void) | undefined;
     let gone = false;
     const cancelIdle = onIdle(() => void installMenuBar().then((stop) => (gone ? stop() : (stopMenu = stop))));
-    // Release builds only: a dev build has no signed release to compare against.
-    if (!import.meta.env.DEV) void checkForUpdates(false);
     return () => {
       gone = true;
       cancelIdle();

@@ -176,6 +176,15 @@ test("dragging a clamped pane keeps the stored preference unless shrunk", () => 
   expect(resizedWidth(300, 300, 50, PREVIEW_WIDTH)).toBe(350);
 });
 
+test("sanitize validates size units and drops mistyped booleans", () => {
+  const d = useStore.getState();
+  expect(sanitize({ sizeUnits: "binary", autoUpdate: false, springLoad: false }, d)).toMatchObject({ sizeUnits: "binary", autoUpdate: false, springLoad: false });
+  const bad = sanitize({ sizeUnits: "huge", autoUpdate: "yes", springLoad: 1 }, d);
+  expect(bad.sizeUnits).toBe(d.sizeUnits);
+  expect(bad).not.toHaveProperty("autoUpdate");
+  expect(bad).not.toHaveProperty("springLoad");
+});
+
 test("sanitize defaults density and text size for older storage and bounds bad values", () => {
   const d = useStore.getState();
   expect(sanitize({}, d)).toMatchObject({ density: "comfortable", fontSize: 13 });

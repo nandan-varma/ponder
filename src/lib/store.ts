@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist, type PersistStorage } from "zustand/middleware";
 import { clampWidth, COLUMNS, DEFAULT_COLUMNS, type ColumnId } from "./columns";
-import type { Sort, SortKey } from "./format";
+import type { SizeUnits, Sort, SortKey } from "./format";
 import { basename, dirname } from "./path";
 import { recordVisit, type Visits } from "./visits";
 
@@ -118,9 +118,15 @@ interface State {
   surfaceSat: number;
   /** List date columns: "2h ago" or full dates. */
   dateFormat: DateFormat;
+  /** Sizes as Finder shows them (1 KB = 1000 bytes) or binary units (1 KiB = 1024). */
+  sizeUnits: SizeUnits;
   confirmTrash: boolean;
+  /** Finder-style spring-loaded folders: hovering during a drag opens them. */
+  springLoad: boolean;
   /** Where ⌘T opens. */
   newTabFolder: "current" | "home";
+  /** Checks GitHub for a newer release when Ponder launches. */
+  autoUpdate: boolean;
   gitBadges: boolean;
   /** Quick Look thumbnails for images in the icon view. */
   thumbnails: boolean;
@@ -236,8 +242,8 @@ const clamp = (v: unknown, { min, max }: { min: number; max: number }, fallback:
 /** User configuration, stored in `~/.ponder/settings.json` (see `settingsFile.ts`). */
 export const SETTINGS_KEYS = [
   "appearance", "accentHue", "surfaceHue", "surfaceSat", "blur", "tint", "density", "fontSize", "defaultView", "showHidden", "foldersFirst",
-  "sort", "columns", "dateFormat", "gitBadges", "thumbnails", "previewOpen", "confirmTrash", "newTabFolder",
-  "searchContents", "editor", "terminalApp", "shell", "terminalFontSize", "hiddenSections", "hiddenPlaces", "pinned",
+  "sort", "columns", "dateFormat", "sizeUnits", "gitBadges", "thumbnails", "previewOpen", "confirmTrash", "springLoad",
+  "newTabFolder", "searchContents", "autoUpdate", "editor", "terminalApp", "shell", "terminalFontSize", "hiddenSections", "hiddenPlaces", "pinned",
 ] as const satisfies readonly (keyof State)[];
 /** Session state, kept in app storage. */
 const SESSION_KEYS = [
@@ -291,6 +297,7 @@ export function sanitize(raw: unknown, d: State): Partial<State> {
     terminalFontSize: clamp(out.terminalFontSize, { min: 9, max: 20 }, d.terminalFontSize),
     accentHue: Math.round(clamp(out.accentHue, { min: 0, max: 360 }, d.accentHue)),
     dateFormat: oneOf(out.dateFormat, ["relative", "absolute"] as const, d.dateFormat),
+    sizeUnits: oneOf(out.sizeUnits, ["decimal", "binary"] as const, d.sizeUnits),
     newTabFolder: oneOf(out.newTabFolder, ["current", "home"] as const, d.newTabFolder),
     appearance: oneOf(out.appearance, ["system", "light", "dark"] as const, d.appearance),
     defaultView: oneOf(out.defaultView, ["list", "grid"] as const, d.defaultView),
@@ -364,8 +371,11 @@ export const useStore = create<State & Actions>()(
         surfaceHue: 240,
         surfaceSat: 4,
         dateFormat: "relative",
+        sizeUnits: "decimal",
         confirmTrash: false,
+        springLoad: true,
         newTabFolder: "current",
+        autoUpdate: true,
         gitBadges: true,
         thumbnails: true,
         searchContents: true,
