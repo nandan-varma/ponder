@@ -26,9 +26,9 @@ npm run tauri build   # Ponder.app + .dmg in src-tauri/target/release/bundle
 
 ## Install
 
-Download the macOS DMG from a published release, open it, and drag **Ponder** to **Applications**. Launch it from Applications. The first-run guide explains navigation and macOS file access. macOS may ask for access when you open protected folders; allow access to use those locations. Full Disk Access is optional and available from **Settings → Access & help**. If a folder remains blocked after changing access, use **Try again** in the folder view.
+Download the DMG from the [latest release](https://github.com/nandan-varma/ponder/releases/latest), open it, and drag **Ponder** to **Applications**. The first-run guide asks you to turn Ponder on under **System Settings → Privacy & Security → Full Disk Access** once; after that macOS stops asking about Desktop, Documents, Downloads, drives and other folders, and the grant survives updates. The status is also shown in **Settings → Access & help**. Updates install from **Ponder → Check for Updates…**.
 
-Local `npm run tauri build` output is for development and is not signed or notarized. Tagged release builds use the signing and notarization workflow below.
+Local `npm run tauri build` output is ad-hoc signed, and macOS forgets privacy grants whenever an ad-hoc signature changes, so every rebuild asks for folder access again. To keep grants across local builds, sign with a stable identity: `APPLE_SIGNING_IDENTITY="Developer ID Application: …" npm run tauri build -- --bundles app`. Tagged release builds use the signing and notarization workflow below.
 
 ## CI and releases
 
