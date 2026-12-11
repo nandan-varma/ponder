@@ -12,7 +12,7 @@ import { hexRows, parseDelimited, prettyJson } from "../lib/preview";
 import { pathLabel, PREVIEW_WIDTH, previewCss, resizedWidth, useStore } from "../lib/store";
 import { attempt, toast } from "../lib/toast";
 import { FileIcon } from "./FileIcon";
-import { highlight, langLabel, langOf } from "../lib/highlight";
+import { codeInfo, highlight } from "../lib/highlight";
 
 const IMAGE = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico", "heic"]);
 const VIDEO = new Set(["mp4", "mov", "webm", "m4v"]);
@@ -104,11 +104,13 @@ function EntryPreview({ entry }: { entry: Entry }) {
   const ext = extname(entry.name);
   const folder = isDir(entry);
   const media = !folder && (IMAGE.has(ext) || VIDEO.has(ext) || AUDIO.has(ext) || ext === "pdf");
+  // Images and videos report their size once decoded; the row is reserved so it doesn't pop in.
+  const dimensioned = !folder && (IMAGE.has(ext) || VIDEO.has(ext));
   const [dims, setDims] = useState<string | null>(null);
 
   return (
     <>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]">
         {folder ? (
           <FolderSummary entry={entry} />
         ) : media ? (
@@ -140,7 +142,7 @@ function EntryPreview({ entry }: { entry: Entry }) {
           </IconButton>
         </div>
         <Meta label="Kind" value={kindLabel(entry)} />
-        {dims && <Meta label="Dimensions" value={dims} />}
+        {dimensioned && <Meta label="Dimensions" value={dims ?? "—"} />}
         {!folder && <Meta label="Size" value={`${formatSize(entry.size)}${entry.size >= 1000 ? ` (${entry.size.toLocaleString()} bytes)` : ""}`} />}
         <Meta label="Modified" value={formatDate(entry.modified)} />
         <Meta label="Created" value={formatDate(entry.created)} />
@@ -175,7 +177,7 @@ function Centered({ children }: { children: React.ReactNode }) {
 /** A sticky strip above a preview: what it is on the left, actions on the right. */
 function Bar({ children, copy }: { children: React.ReactNode; copy?: string }) {
   return (
-    <div className="sticky top-0 z-10 flex h-7 items-center gap-2 border-b border-stroke bg-chrome px-3 text-caption text-faint backdrop-blur-xl">
+    <div className="sticky top-0 z-10 flex h-7 items-center gap-2 border-b border-stroke bg-chrome px-3 text-caption text-faint">
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {copy !== undefined && (
         <button
@@ -223,7 +225,7 @@ function Media({ entry, ext, onDimensions }: { entry: Entry; ext: string; onDime
         decoding="async"
         draggable={false}
         onLoad={(e) => e.currentTarget.naturalWidth && onDimensions(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)}
-        className="max-h-[60vh] max-w-full rounded-lg object-contain shadow-[0_0_0_0.5px_var(--color-stroke),0_8px_24px_-6px_rgb(0_0_0/0.4)]"
+        className="max-h-[60vh] max-w-full rounded-lg object-contain shadow-media"
       />
     </Centered>
   );
@@ -240,28 +242,44 @@ function TextOrBinary({ entry, ext }: { entry: Entry; ext: string }) {
   return <Code text={text} name={ext || entry.name} />;
 }
 
+/** Syntax highlighting gets slower with size; past this the rest of a file stays plain. */
+const HIGHLIGHT_MAX = 40_000;
+
+/** Lines without the empty one a final newline leaves. */
+function splitLines(text: string) {
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+
 function Code({ text, name }: { text: TextPreview; name: string }) {
-  const lang = langOf(name);
-  const body = lang === "json" && !text.truncated ? prettyJson(text.text) : text.text;
-  const [html, setHtml] = useState<string | null>(null);
+  const info = useAsync(() => codeInfo(name), [name]);
+  const body = info?.lang === "json" && !text.truncated ? prettyJson(text.text) : text.text;
+  const cut = body.length > HIGHLIGHT_MAX ? body.lastIndexOf("\n", HIGHLIGHT_MAX) + 1 || HIGHLIGHT_MAX : body.length;
+  const head = body.slice(0, cut);
+  const rest = body.slice(cut);
+  const [rendered, setRendered] = useState<{ head: string; html: string } | null>(null);
   useEffect(() => {
     let live = true;
-    highlight(body, name).then(
-      (h) => live && setHtml(h),
+    highlight(head, name).then(
+      (h) => live && h && setRendered({ head, html: h }),
       () => {}, // fall back to plain text
     );
     return () => {
       live = false;
     };
-  }, [body, name]);
+  }, [head, name]);
+  // Never show markup for text that has since changed (a JSON file is formatted after the first render).
+  const html = rendered?.head === head ? rendered.html : null;
 
-  const lines = body.split("\n");
-  if (lines.at(-1) === "") lines.pop();
+  const lines = splitLines(body);
+  const headLines = splitLines(head);
+  const restLines = splitLines(rest);
   const digits = String(lines.length).length;
   return (
     <>
       <Bar copy={text.truncated ? undefined : body}>
-        {lang ? langLabel(lang) : "Plain text"} · {lines.length.toLocaleString()} {lines.length === 1 ? "line" : "lines"}
+        {info?.label ?? "Plain text"} · {lines.length.toLocaleString()} {lines.length === 1 ? "line" : "lines"}
         {body !== text.text && " · formatted"}
       </Bar>
       <div
@@ -273,7 +291,19 @@ function Code({ text, name }: { text: TextPreview; name: string }) {
         ) : (
           <pre>
             <code>
-              {lines.map((l, i) => (
+              {headLines.map((l, i) => (
+                <span key={i} className="line">
+                  {l}
+                </span>
+              ))}
+            </code>
+          </pre>
+        )}
+        {restLines.length > 0 && (
+          <pre>
+            {/* Continue the line numbering where the highlighted part stopped. */}
+            <code style={{ counterReset: `line ${headLines.length}` }}>
+              {restLines.map((l, i) => (
                 <span key={i} className="line">
                   {l}
                 </span>
@@ -288,7 +318,10 @@ function Code({ text, name }: { text: TextPreview; name: string }) {
 }
 
 function Table({ text, sep }: { text: string; sep: string }) {
-  const [head = [], ...rows] = parseDelimited(text, sep, TABLE_ROWS + 1);
+  // papaparse is its own chunk, so the table appears once it has loaded.
+  const table = useAsync(() => parseDelimited(text, sep, TABLE_ROWS + 1), [text, sep]);
+  if (!table) return <Loading />;
+  const [head = [], ...rows] = table;
   return (
     <>
       <Bar copy={text}>
@@ -298,7 +331,7 @@ function Table({ text, sep }: { text: string; sep: string }) {
         <thead>
           <tr>
             {head.map((h, i) => (
-              <th key={i} className="sticky top-7 border-b border-stroke bg-chrome px-2 py-1 text-left font-semibold backdrop-blur-xl">
+              <th key={i} className="sticky top-7 border-b border-stroke bg-chrome px-2 py-1 text-left font-semibold">
                 {h}
               </th>
             ))}

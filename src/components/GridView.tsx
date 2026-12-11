@@ -1,8 +1,10 @@
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
-import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { isDir, type Entry, type GitStatus } from "../lib/api";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { isApp, isDir, type Entry, type GitStatus } from "../lib/api";
 import { useListing } from "../lib/listing";
+import { rememberScroll, scrollKey, scrollMark } from "../lib/scrollMemory";
+import { useDelayed } from "../lib/useDelayed";
 import { backgroundContextMenu, itemContextMenu, itemMouseDown } from "../lib/pointer";
 import { useStore, type Density } from "../lib/store";
 import { FileIcon } from "./FileIcon";
@@ -25,12 +27,16 @@ function tileSize(density: Density, fontSize: number): TileSize {
 
 export function GridView({ dropTarget }: { dropTarget: string | null }) {
   const entries = useListing((s) => s.entries);
+  const path = useListing((s) => s.path);
+  const loading = useListing((s) => s.loading);
   const git = useListing((s) => s.git);
   const selection = useStore((s) => s.selection);
   const renaming = useStore((s) => s.renaming);
   const cut = useStore((s) => s.cut);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [columns, setColumns] = useState(1);
+  // Start from the last known column count, so the grid doesn't flash one column per row.
+  const [columns, setColumns] = useState(() => Math.max(1, useStore.getState().gridColumns));
+  const skeleton = useDelayed(loading && entries.length === 0);
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const marqueeActive = useRef(false);
   const density = useStore((s) => s.density);
@@ -72,15 +78,21 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
     window.addEventListener("mouseup", up);
   };
 
-  useEffect(() => {
-    const el = scrollRef.current!;
-    const ro = new ResizeObserver(() => setColumns(Math.max(1, Math.floor((el.clientWidth - PAD * 2) / TILE_W))));
+  // Layout effect: the first paint already has the right column count.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const fit = () => setColumns(Math.max(1, Math.floor((el.clientWidth - PAD * 2) / TILE_W)));
+    fit();
+    const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
   }, [TILE_W]);
   useEffect(() => useStore.getState().set({ gridColumns: columns }), [columns]);
 
   const rows = Math.ceil(entries.length / columns);
+  const indexOf = useMemo(() => new Map(entries.map((e, i) => [e.path, i])), [entries]);
+  const renamingRow = renaming ? Math.floor((indexOf.get(renaming) ?? -1) / columns) : -1;
   const virtual = useVirtualizer({
     count: rows,
     getScrollElement: () => scrollRef.current,
@@ -89,12 +101,33 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
     overscan: 6,
     paddingStart: PAD,
     paddingEnd: PAD,
+    // Keep the row with a rename in progress mounted: unmounting its field would cancel it.
+    rangeExtractor: (range) => {
+      const base = defaultRangeExtractor(range);
+      return renamingRow < 0 || base.includes(renamingRow) ? base : [...base, renamingRow].sort((a, b) => a - b);
+    },
   });
   // Rows were measured at the old tile height.
   useEffect(() => virtual.measure(), [virtual, TILE_H]);
 
+  // Each folder remembers its scroll offset; one the user hasn't visited starts at the top.
+  const scrollKeyFor = scrollKey("grid", path);
+  const savedTop = useRef(0);
+  useEffect(() => {
+    // Saved whenever the folder, the cursor or the listing changes; scrolling saves in its handler.
+    if (entries.length) rememberScroll(scrollKeyFor, { top: savedTop.current, cursor: selection.at(-1) });
+  }, [scrollKeyFor, selection, entries.length]);
+  const restoredFor = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || restoredFor.current === path || !entries.length) return;
+    savedTop.current = scrollMark(scrollKeyFor)?.top ?? 0;
+    el.scrollTop = savedTop.current;
+    restoredFor.current = path;
+  }, [path, entries.length, scrollKeyFor]);
+
   const cursor = selection.at(-1);
-  const cursorIndex = entries.findIndex((e) => e.path === cursor);
+  const cursorIndex = (cursor ? indexOf.get(cursor) : undefined) ?? -1;
   // A marquee selects as it sweeps; it shouldn't scroll to each newly selected tile.
   const cursorRow = marqueeActive.current || cursorIndex < 0 ? -1 : Math.floor(cursorIndex / columns);
   useFollowCursor(scrollRef, cursor, cursorRow, () => virtual.scrollToIndex(cursorRow, { align: "auto" }), "gridcell", !!renaming);
@@ -106,15 +139,24 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
   return (
     <div
       ref={scrollRef}
+      data-list
+      tabIndex={-1}
       role="grid"
       aria-label="Files"
       aria-rowcount={rows}
       aria-colcount={columns}
-      className="min-h-0 flex-1 overflow-auto"
+      className="min-h-0 flex-1 overflow-auto outline-none [scrollbar-gutter:stable]"
+      onScroll={(e) => {
+        savedTop.current = e.currentTarget.scrollTop;
+        rememberScroll(scrollKeyFor, { top: savedTop.current, cursor: selection.at(-1) });
+      }}
       onMouseDown={onBackgroundMouseDown}
       onContextMenu={backgroundContextMenu}
     >
-      <div style={{ height: virtual.getTotalSize() }} className="relative">
+      {skeleton ? (
+        <SkeletonTiles columns={columns} size={tile} />
+      ) : (
+      <div key={path} style={{ height: virtual.getTotalSize() }} className="relative [animation:fade_150ms_ease-out]">
         {marquee && <div className="pointer-events-none absolute z-10 border border-accent bg-accent-soft" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}
         {virtual.getVirtualItems().map((v) => (
           <div
@@ -142,6 +184,21 @@ export function GridView({ dropTarget }: { dropTarget: string | null }) {
           </div>
         ))}
       </div>
+      )}
+    </div>
+  );
+}
+
+/** Loading placeholder with the real tile geometry, so the grid doesn't jump when rows land. */
+function SkeletonTiles({ columns, size }: { columns: number; size: TileSize }) {
+  return (
+    <div role="presentation" aria-hidden className="flex flex-wrap" style={{ padding: PAD }}>
+      {Array.from({ length: Math.max(columns * 3, 9) }, (_, i) => (
+        <div key={i} style={{ width: size.w, height: size.h }} className="flex flex-col items-center gap-1.5 px-1 pt-2">
+          <span style={{ width: size.box, height: size.box }} className="rounded-xl bg-hover" />
+          <span className="h-2 rounded-full bg-hover" style={{ width: "60%" }} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -181,11 +238,13 @@ const Tile = memo(function Tile({
       onFocus={() => {
         if (!selected) useStore.getState().select([entry.path]);
       }}
-      data-drop={folder ? entry.path : undefined}
+      // An app bundle is a document, not a destination.
+      data-drop={folder && !isApp(entry) ? entry.path : undefined}
+      data-drop-spring={folder && !isApp(entry) ? "1" : undefined}
       onMouseDown={(e) => itemMouseDown(e, entry)}
       onContextMenu={(e) => itemContextMenu(e, entry)}
       style={{ width: size.w }}
-      className={clsx("group flex flex-col items-center gap-1.5 px-1 pt-2", dimmed && "opacity-45")}
+      className={clsx("group flex flex-col items-center gap-1.5 px-1 pt-2", dimmed && "text-fg-dim")}
     >
       <div
         style={{ width: size.box, height: size.box }}
@@ -199,11 +258,15 @@ const Tile = memo(function Tile({
         <span className="absolute bottom-1 left-1">
           <TagDots tags={entry.tags} />
         </span>
-        {git && (
-          <span className="absolute top-1 right-1 grid min-w-4 place-items-center rounded-full bg-popover px-1 py-px shadow-sm">
-            <GitBadge status={git} folder={false} />
-          </span>
-        )}
+        {/* The slot is always there, so the tile doesn't shift when git status arrives. */}
+        <span
+          className={clsx(
+            "absolute top-1 right-1 grid min-w-4 place-items-center rounded-full bg-popover px-1 py-px shadow-raised transition-opacity duration-150",
+            git ? "opacity-100" : "opacity-0",
+          )}
+        >
+          {git && <GitBadge status={git} folder={false} />}
+        </span>
       </div>
       {renaming ? (
         <RenameInput path={entry.path} name={entry.name} className="w-full text-center text-xs" />
@@ -212,8 +275,11 @@ const Tile = memo(function Tile({
           data-name
           className={clsx(
             "line-clamp-2 max-w-full rounded-md px-1.5 py-px text-center text-xs leading-[1.35] break-words",
-            selected ? "bg-accent-strong text-on-accent shadow-[0_2px_8px_-4px_rgb(0_0_0/0.45)]" : "text-fg/90",
-            entry.hidden && !selected && "opacity-55",
+            selected
+              ? "bg-accent-strong text-on-accent shadow-raised"
+              : dimmed || entry.hidden
+                ? "text-fg-dim"
+                : "text-fg",
           )}
         >
           {entry.name}

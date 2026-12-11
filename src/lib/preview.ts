@@ -1,5 +1,3 @@
-import Papa from "papaparse";
-
 /** Pure formatting helpers for the preview pane. */
 
 /** Re-indents complete JSON that isn't already multi-line; anything else is returned unchanged. */
@@ -12,9 +10,11 @@ export function prettyJson(text: string): string {
   }
 }
 
-/** Parses CSV/TSV (RFC 4180 quoting) into at most `maxRows` rows. */
-export const parseDelimited = (text: string, sep: string, maxRows: number) =>
-  Papa.parse<string[]>(text, { delimiter: sep, preview: maxRows, skipEmptyLines: true }).data;
+/** Parses CSV/TSV (RFC 4180 quoting) into at most `maxRows` rows; papaparse loads on first use. */
+export async function parseDelimited(text: string, sep: string, maxRows: number): Promise<string[][]> {
+  const Papa = (await import("papaparse")).default;
+  return Papa.parse<string[]>(text, { delimiter: sep, preview: maxRows, skipEmptyLines: true }).data;
+}
 
 /** Classic `xxd`-style rows: offset, 16 hex bytes, printable ASCII. */
 export function hexRows(bytes: ArrayLike<number>): { offset: string; hex: string; ascii: string }[] {

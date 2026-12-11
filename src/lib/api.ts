@@ -23,12 +23,26 @@ import type { TextPreview } from "./bindings/TextPreview";
 import type { Transferred } from "./bindings/Transferred";
 import type { Trashed } from "./bindings/Trashed";
 
-/** Every command goes through here, so each failure is logged with the command that raised it. */
+/** Commands slower than this are worth a line in the log when chasing a laggy interaction. */
+const SLOW_MS = 150;
+
+/**
+ * Every command goes through here: each is timed (slow ones are logged) and each failure
+ * is logged once, with the command that raised it, so call sites must not log it again.
+ */
 function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
-  return tauriInvoke<T>(cmd, args).catch((e: unknown) => {
-    log.warn(cmd, e);
-    throw e;
-  });
+  const start = performance.now();
+  return tauriInvoke<T>(cmd, args).then(
+    (result) => {
+      const ms = performance.now() - start;
+      if (ms > SLOW_MS) log.info(`slow ${cmd} ${Math.round(ms)}ms`);
+      return result;
+    },
+    (e: unknown) => {
+      log.warn(cmd, e);
+      throw e;
+    },
+  );
 }
 
 /** IPC payloads, generated from the Rust structs by ts-rs; `cargo test` regenerates them. */
@@ -74,6 +88,8 @@ export const api = {
   relocate: (pairs: [string, string][]) => invoke<Relocated>("relocate", { pairs }),
   /** Sources whose name is already taken in `dest`. */
   conflicts: (paths: string[], dest: string) => invoke<string[]>("conflicts", { paths, dest }),
+  /** True when a move of any of `paths` into `dest` crosses volumes, so it copies rather than renames. */
+  crossVolume: (paths: string[], dest: string) => invoke<boolean>("cross_volume", { paths, dest }),
   /** Copies (or moves) into `dest`; collisions not in `resolutions` keep both. */
   transfer: (paths: string[], dest: string, mv: boolean, resolutions: Record<string, Resolve>, id: string, onProgress: (p: CopyProgress) => void) => {
     const channel = new Channel<CopyProgress>();

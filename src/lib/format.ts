@@ -79,20 +79,45 @@ export const ARCHIVE = /\.(zip|jar|whl|apk|ipa|epub|tar|tgz|tbz2|txz|gz|bz2|xz|7
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-/** Folders first (unless `foldersFirst` is off), then by key; names compare naturally (`file2` < `file10`). */
+interface Sortable {
+  entry: Entry;
+  /** 1 for folders, 0 for files: folders sort first when asked to. */
+  folder: number;
+  value: number | string;
+}
+
+const NUMERIC: SortKey[] = ["modified", "created", "size"];
+
+/**
+ * Folders first (unless `foldersFirst` is off), then by key; names compare naturally
+ * (`file2` < `file10`). The compared values are computed once per entry: collating and
+ * `kindLabel` inside the comparator made large folders noticeably slower.
+ */
 export function sortEntries(entries: Entry[], { key, asc }: Sort, foldersFirst = true) {
   const dir = asc ? 1 : -1;
-  const byName = (a: Entry, b: Entry) => collator.compare(a.name, b.name);
-  const cmp: Record<SortKey, (a: Entry, b: Entry) => number> = {
-    name: byName,
-    modified: (a, b) => a.modified - b.modified,
-    created: (a, b) => a.created - b.created,
-    size: (a, b) => a.size - b.size,
-    kind: (a, b) => collator.compare(kindLabel(a), kindLabel(b)),
-    ext: (a, b) => collator.compare(extname(a.name), extname(b.name)),
+  const value = (e: Entry) => {
+    switch (key) {
+      case "modified":
+        return e.modified;
+      case "created":
+        return e.created;
+      case "size":
+        return e.size;
+      case "kind":
+        return kindLabel(e);
+      case "ext":
+        return extname(e.name);
+      case "name":
+        return e.name;
+    }
   };
-  return [...entries].sort((a, b) => {
-    const folders = foldersFirst ? Number(isDir(b)) - Number(isDir(a)) : 0;
-    return folders || dir * cmp[key](a, b) || byName(a, b);
+  const items: Sortable[] = entries.map((e) => ({ entry: e, folder: foldersFirst ? Number(isDir(e)) : 0, value: value(e) }));
+  const numeric = NUMERIC.includes(key);
+  items.sort((a, b) => {
+    const byKey = numeric
+      ? (a.value as number) - (b.value as number)
+      : collator.compare(a.value as string, b.value as string);
+    return b.folder - a.folder || dir * byKey || collator.compare(a.entry.name, b.entry.name);
   });
+  return items.map((s) => s.entry);
 }

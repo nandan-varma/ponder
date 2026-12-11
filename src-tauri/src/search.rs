@@ -384,6 +384,7 @@ pub fn run(
 
 /// Runs the walk for `w`, appending entries to its progress until done, MAX_WALK or `quit`.
 fn collect(w: &Walk) {
+    let started = Instant::now();
     // Directory reads are spread over cores; this thread batches entries into the shared progress.
     let walker = WalkBuilder::new(&w.root)
         .hidden(!w.hidden)
@@ -416,6 +417,12 @@ fn collect(w: &Walk) {
     });
     let mut p = w.progress();
     let items = std::mem::take(&mut p.items);
+    log::debug!(
+        "search walk {} done: {} entries in {}ms",
+        w.root.display(),
+        items.len(),
+        started.elapsed().as_millis()
+    );
     p.done = Some((Instant::now(), Arc::new(items)));
     drop(p);
     w.grew.notify_all();

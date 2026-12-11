@@ -40,8 +40,12 @@ export async function syncSettingsFile(home: string) {
     }
   };
 
-  if (await exists(path)) await apply();
-  else await mkdir(settingsDir(home), { recursive: true });
+  if (await exists(path)) {
+    await apply();
+    // The startup read lands before the first listing renders, so the file's default view still
+    // applies. Later edits (the file is live-reloaded) must not yank the view from under the user.
+    useStore.getState().set({ view: useStore.getState().defaultView });
+  } else await mkdir(settingsDir(home), { recursive: true });
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const save = () => {

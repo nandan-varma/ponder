@@ -1,23 +1,30 @@
 import { listen } from "@tauri-apps/api/event";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { create } from "zustand";
 import { api, type Entry, type GitInfo } from "./api";
+import type { FsChange } from "./bindings/FsChange";
 import { matchesFilters, parseQuery } from "./query";
 import { sortEntries } from "./format";
-import { dirname } from "./path";
+import { ancestors, basename, dirname } from "./path";
 import { isSettings, isVirtual, tagName, useActiveTab, useStore } from "./store";
-import { ignore } from "./log";
+import { log, quiet } from "./log";
+import { cachedListing, forgetListing, rememberListing } from "./listingCache";
+import { scrollKey, scrollMark } from "./scrollMemory";
+import { forgetVisit } from "./visits";
+import { toast } from "./toast";
 
 interface Listing {
   path: string;
-  /** Sorted and filtered, in display order. */
+  /** Everything in the folder (hidden included), sorted once per listing or sort change. */
+  all: Entry[];
+  /** `all` narrowed by the view settings and the filter; filtered per keystroke, order kept. */
   entries: Entry[];
   git: GitInfo | null;
   error: string | null;
   loading: boolean;
 }
 
-export const useListing = create<Listing & { all: Entry[] }>(() => ({
+export const useListing = create<Listing>(() => ({
   path: "",
   all: [],
   entries: [],
@@ -26,18 +33,28 @@ export const useListing = create<Listing & { all: Entry[] }>(() => ({
   loading: true,
 }));
 
-const visible = (all: Entry[]) => {
-  const { showHidden, sort, filter, foldersFirst } = useStore.getState();
+const sortKey = () => {
+  const { sort, foldersFirst } = useStore.getState();
+  return `${sort.key}:${sort.asc ? "a" : "d"}:${foldersFirst ? "f" : "n"}`;
+};
+
+const sorted = (all: Entry[]) => {
+  const { sort, foldersFirst } = useStore.getState();
+  return sortEntries(all, sort, foldersFirst);
+};
+
+/** The rows the view shows: hidden files and the filter applied, order untouched (already sorted). */
+const filterEntries = (all: Entry[]) => {
+  const { showHidden, filter } = useStore.getState();
   const { text, filters, filtered } = parseQuery(filter);
   const q = text.toLowerCase();
   const now = Date.now();
-  const shown = all.filter(
+  return all.filter(
     (e) =>
       (showHidden || !e.hidden) &&
       (!q || e.name.toLowerCase().includes(q)) &&
       (!filtered || matchesFilters(e, filters, now)),
   );
-  return sortEntries(shown, sort, foldersFirst);
 };
 
 /**
@@ -79,40 +96,119 @@ export function reuseEntries(prev: Entry[], next: Entry[]): Entry[] {
 }
 
 /** Repository status can take seconds in huge repos, so bursts of reloads share one follow-up too. */
-const gitInfo = coalesced((path) => api.gitInfo(path).catch(() => null));
+const gitInfo = coalesced(async (path) => {
+  const started = performance.now();
+  const info = await api.gitInfo(path).catch(() => null);
+  const ms = Math.round(performance.now() - started);
+  if (ms > 300) log.info(`git_info ${path} ${ms}ms`);
+  return info;
+});
+
+/** Drops selected, cut and renamed paths that are no longer in the listing. */
+function dropMissing(all: Entry[]) {
+  const names = new Set(all.map((e) => e.path));
+  const { selection, select, cut, renaming, set } = useStore.getState();
+  if (selection.some((p) => !names.has(p))) select(selection.filter((p) => names.has(p)));
+  // A row being renamed is gone (deleted, or a tag view that dropped it): release the keyboard.
+  if (renaming && !names.has(renaming)) set({ renaming: null });
+  const dir = useListing.getState().path;
+  const gone = (p: string) => dirname(p) === dir && !names.has(p);
+  if (cut?.some(gone)) {
+    const kept = cut.filter((p) => !gone(p));
+    set({ cut: kept.length ? kept : null });
+  }
+}
+
+/** A filter or a hidden-file toggle that hides selected rows drops them, like a deletion would. */
+function pruneSelection() {
+  const { entries } = useListing.getState();
+  const { selection, anchor, select } = useStore.getState();
+  if (!selection.length) return;
+  const shown = new Set(entries.map((e) => e.path));
+  const kept = selection.filter((p) => shown.has(p));
+  if (kept.length === selection.length) return;
+  select(kept, anchor && kept.includes(anchor) ? anchor : (kept.at(-1) ?? null));
+}
+
+/** Returning to a folder reselects the row the cursor was on, unless something is already selected. */
+function restoreCursor(path: string) {
+  const cursor = scrollMark(scrollKey("list", path))?.cursor ?? scrollMark(scrollKey("grid", path))?.cursor;
+  const { selection, filter, select } = useStore.getState();
+  if (!cursor || filter || selection.length) return;
+  if (useListing.getState().entries.some((e) => e.path === cursor)) select([cursor], cursor);
+}
+
+/** Paths already repaired, so a vanished folder doesn't bounce around on every reload. */
+const repaired = new Set<string>();
+const DEAD = /no such file or directory|not a directory|ENOENT|ENOTDIR/i;
+
+/**
+ * A listed folder or its parent vanished: forget its rank, and move the tab that was showing
+ * it to the nearest ancestor that still exists (or Home), once.
+ */
+async function repairDeadPath(path: string) {
+  if (repaired.has(path)) return;
+  repaired.add(path);
+  const { visits, tabs, activeId, home, set } = useStore.getState();
+  if (visits[path]) set({ visits: forgetVisit(visits, path) });
+  forgetListing(path);
+  if (tabs.find((t) => t.id === activeId)?.path !== path) return;
+  let target = home && home !== path ? home : "/";
+  // Nearest first: walking up from a deleted deep folder lands as close to it as possible.
+  for (const p of ancestors(path).slice(0, -1).reverse()) {
+    if (await api.stat(p).then(() => true, () => false)) {
+      target = p;
+      break;
+    }
+  }
+  if (useStore.getState().tabs.find((t) => t.id === activeId)?.path !== path) return;
+  set({ tabs: useStore.getState().tabs.map((t) => (t.id === activeId ? { ...t, path: target } : t)), filter: "" });
+  useStore.getState().select([]);
+  toast(`“${basename(path)}” is gone — showing ${target === home ? "Home" : basename(target)}`, "error");
+}
 
 async function load(path: string) {
+  // Navigation can overtake a queued reload; never list a folder nothing is showing.
+  if (useListing.getState().path !== path) return;
   // Git status can take a while in big repositories; the listing doesn't wait for it.
   const tag = tagName(path);
+  const started = performance.now();
   const git = tag === undefined ? gitInfo(path) : Promise.resolve(null);
   try {
     const listed = tag === undefined ? await api.listDir(path) : await api.taggedFiles(tag);
+    const ms = Math.round(performance.now() - started);
+    const line = `list ${path} ${listed.length} entries ${ms}ms`;
+    if (ms > 200) log.info(line);
+    else log.debug(line);
     const prev = useListing.getState();
     if (prev.path !== path) return;
-    const all = reuseEntries(prev.all, listed);
-    if (all !== prev.all || prev.error || prev.loading) {
-      useListing.setState({ all, entries: all === prev.all ? prev.entries : visible(all), error: null, loading: false });
+    const reused = reuseEntries(prev.all, listed);
+    const unchanged = reused === prev.all && !prev.error && !prev.loading;
+    if (!unchanged) {
+      const all = sorted(reused);
+      useListing.setState({ all, entries: filterEntries(all), error: null, loading: false });
+      dropMissing(all);
+      restoreCursor(path);
     }
-    // Drop selected and cut paths here that no longer exist (deleted or renamed elsewhere).
-    const names = new Set(all.map((e) => e.path));
-    const { selection, select, cut, renaming, set } = useStore.getState();
-    if (selection.some((p) => !names.has(p))) select(selection.filter((p) => names.has(p)));
-    // A row being renamed is gone (deleted, or a tag view that dropped it): release the keyboard.
-    if (renaming && !names.has(renaming)) set({ renaming: null });
-    const gone = (p: string) => dirname(p) === path && !names.has(p);
-    if (cut?.some(gone)) {
-      const kept = cut.filter((p) => !gone(p));
-      set({ cut: kept.length ? kept : null });
-    }
+    const cur = useListing.getState();
+    rememberListing({ path, entries: cur.all, git: cur.git, sortKey: sortKey() });
   } catch (e) {
-    if (useListing.getState().path === path) {
-      useListing.setState({ all: [], entries: [], git: null, error: String(e), loading: false });
-      useStore.getState().set({ selection: [], anchor: null, renaming: null });
-    }
+    const message = String(e);
+    const cur = useListing.getState();
+    if (cur.path !== path) return;
+    // A transient failure keeps what's on screen (and the selection); a folder with nothing to
+    // show gets the full-page notice instead.
+    const kept = cur.all.length > 0;
+    useListing.setState({ error: message, loading: false, git: null, ...(kept ? {} : { all: [], entries: [] }) });
+    if (!kept) useStore.getState().set({ selection: [], anchor: null, renaming: null });
+    if (DEAD.test(message) && !isVirtual(path)) void repairDeadPath(path);
   }
   const info = await git;
   const cur = useListing.getState();
-  if (cur.path === path && JSON.stringify(info) !== JSON.stringify(cur.git)) useListing.setState({ git: info });
+  if (cur.path === path && !cur.error && JSON.stringify(info) !== JSON.stringify(cur.git)) {
+    useListing.setState({ git: info });
+    rememberListing({ path, entries: cur.all, git: info, sortKey: sortKey() });
+  }
 }
 
 /** Keeps `useListing` in sync with the active tab's folder and the filesystem. */
@@ -124,19 +220,46 @@ export function useDirectorySync() {
   const foldersFirst = useStore((s) => s.foldersFirst);
   const filter = useStore((s) => s.filter);
 
-  useEffect(() => {
+  // Primed before paint, so a cached folder shows its rows in the frame the tab changes and a
+  // new one never shows the previous folder's rows (not even for a frame).
+  useLayoutEffect(() => {
     if (!path || isSettings(path)) return;
-    // Per-child git badges belong to the old folder; the branch chip can stay until the new status lands.
-    useListing.setState(({ git }) => ({ path, loading: true, error: null, git: git && { ...git, status: {} } }));
+    const prev = useListing.getState();
+    if (prev.path && prev.path !== path && !prev.loading && !prev.error) {
+      rememberListing({ path: prev.path, entries: prev.all, git: prev.git, sortKey: sortKey() });
+    }
+    const hit = cachedListing(path);
+    const all = hit ? (hit.sortKey === sortKey() ? hit.entries : sorted(hit.entries)) : [];
+    // The branch belongs to the folder just left; it shows (faded in) only when this one has its own.
+    useListing.setState({
+      path,
+      all,
+      entries: hit ? filterEntries(all) : [],
+      git: hit?.git ?? null,
+      error: null,
+      loading: !hit,
+    });
+    if (hit) restoreCursor(path);
     void reload(path);
-    if (!isVirtual(path)) void api.watch(path).catch(ignore("watch"));
-    const unlisten = listen("fs-change", () => void reload(path));
-    return () => {
-      void unlisten.then((f) => f());
-    };
+    if (!isVirtual(path)) void api.watch(path).catch(quiet);
+    const unlisten = listen<FsChange>("fs-change", ({ payload }) => {
+      // The watcher names the folder it watched; a stale event mustn't refresh another folder.
+      if (payload?.path === path) void reload(path);
+    });
+    return () => void unlisten.then((f) => f());
   }, [path]);
 
+  // A sort re-orders once; a keystroke only filters, and filtering keeps the order.
   useEffect(() => {
-    useListing.setState((s) => ({ entries: visible(s.all) }));
-  }, [showHidden, sort, filter, foldersFirst]);
+    useListing.setState((s) => {
+      const all = sortEntries(s.all, sort, foldersFirst);
+      return { all, entries: filterEntries(all) };
+    });
+    pruneSelection();
+  }, [sort, foldersFirst]);
+
+  useEffect(() => {
+    useListing.setState((s) => ({ entries: filterEntries(s.all) }));
+    pruneSelection();
+  }, [showHidden, filter]);
 }

@@ -6,8 +6,6 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { FolderBar } from "./components/FolderBar";
 import { GridView } from "./components/GridView";
 import { ListView } from "./components/ListView";
-import { Preview } from "./components/Preview";
-import { Settings } from "./components/Settings";
 import { useAppearance } from "./lib/useAppearance";
 import { openPrivacySettings } from "./lib/api";
 import { attempt, toast } from "./lib/toast";
@@ -19,18 +17,23 @@ import { Toasts } from "./components/Toasts";
 import { listenForExternalDrops, useDropTarget } from "./lib/dnd";
 import { DragGhost } from "./components/DragGhost";
 import { FileDialogs } from "./components/FileDialogs";
-import { BatchRename } from "./components/BatchRename";
-import { Onboarding } from "./components/Onboarding";
 import { Button } from "./components/ui";
 import { useKeyboard } from "./lib/keyboard";
 import { reload, useDirectorySync, useListing } from "./lib/listing";
 import { installMenuBar } from "./lib/menu";
-import { isSettings, pathLabel, useActiveTab, useStore } from "./lib/store";
+import { isSettings, isVirtual, pathLabel, previewCss, useActiveTab, useStore } from "./lib/store";
 import { ignore } from "./lib/log";
+import { markStartup, watchFirstListing } from "./lib/startup";
+import { getTerminalHeight } from "./lib/terminalHeight";
 import { checkForUpdates } from "./lib/update";
 
-// xterm is a large chunk only needed once the terminal is opened.
+// Only the folder, its chrome and the list are needed at launch; panes, settings and
+// dialogs are their own chunks, loaded when they first render.
 const Terminal = lazy(() => import("./components/Terminal").then((m) => ({ default: m.Terminal })));
+const Preview = lazy(() => import("./components/Preview").then((m) => ({ default: m.Preview })));
+const Settings = lazy(() => import("./components/Settings").then((m) => ({ default: m.Settings })));
+const BatchRename = lazy(() => import("./components/BatchRename").then((m) => ({ default: m.BatchRename })));
+const Onboarding = lazy(() => import("./components/Onboarding").then((m) => ({ default: m.Onboarding })));
 
 export default function App() {
   const ready = useStore((s) => s.home !== "");
@@ -43,26 +46,42 @@ export default function App() {
   const dropTarget = useDropTarget();
 
   useEffect(() => {
-    // Settings load before the first render, so the window opens with them applied.
+    watchFirstListing();
+    // Finding Home is all the first render waits for: one IPC. The settings file is applied
+    // when it lands, and index.html has already painted its mirrored appearance values.
     const unSettings = homeDir()
-      .then(async (h) => {
-        const stop = await syncSettingsFile(h).catch((e: unknown) => (toast(`Settings file: ${String(e)}`, "error"), undefined));
+      .then((h) => {
         useStore.getState().init(h);
-        return stop;
+        markStartup("ready");
+        return syncSettingsFile(h).catch((e: unknown) => (toast(`Settings file: ${String(e)}`, "error"), undefined));
       })
       .catch((e: unknown) => setStartError(String(e)));
     const unFocus = getCurrentWindow().onFocusChanged(({ payload }) => setFocused(payload));
     const unDrop = listenForExternalDrops();
-    const unMenu = installMenuBar();
+    // The native menu bar costs a burst of IPCs; it can wait for idle.
+    let stopMenu: (() => void) | undefined;
+    let gone = false;
+    const cancelIdle = onIdle(() => void installMenuBar().then((stop) => (gone ? stop() : (stopMenu = stop))));
     // Release builds only: a dev build has no signed release to compare against.
     if (!import.meta.env.DEV) void checkForUpdates(false);
     return () => {
-      void unMenu.then((f) => f());
+      gone = true;
+      cancelIdle();
+      stopMenu?.();
       void unSettings.then((f) => f?.());
       void unFocus.then((f) => f());
       void unDrop.then((f) => f());
     };
   }, []);
+
+  // The window starts hidden so it never shows the empty page; show it once the chrome is
+  // committed to the DOM (WebKit paints it as the window appears). Not after a
+  // requestAnimationFrame: a hidden window gets no frames, so that would wait for the
+  // Rust safety net. A start with no Home folder still has something to say, so show that too.
+  useEffect(() => {
+    if (!ready && !startError) return;
+    void getCurrentWindow().show().then(() => markStartup("shown")).catch(ignore("show window"));
+  }, [ready, startError]);
 
   useDirectorySync();
   useWindowTitle();
@@ -84,18 +103,18 @@ export default function App() {
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar dropTarget={dropTarget} />
-        <main data-drop={settingsOpen ? undefined : activePath} className="mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-stroke bg-transparent shadow-card">
-          {settingsOpen ? <Settings /> : <>
+        <main data-drop={settingsOpen || isVirtual(activePath) ? undefined : activePath} className="mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-stroke bg-content shadow-card">
+          {settingsOpen ? <Suspense fallback={null}><Settings /></Suspense> : <>
           <FolderBar />
           <div className="flex min-h-0 flex-1">
             <div className="flex min-w-0 flex-1 flex-col">
               <Content dropTarget={dropTarget} />
               <StatusBar />
             </div>
-            {previewOpen && <Preview />}
+            {previewOpen && <PreviewPane />}
           </div>
           {terminalOpen && (
-            <Suspense>
+            <Suspense fallback={<section style={{ height: getTerminalHeight() }} className="shrink-0 glass-divider-top" />}>
               <Terminal />
             </Suspense>
           )}
@@ -103,10 +122,14 @@ export default function App() {
         </main>
       </div>
       <FileDialogs />
-      <BatchRename />
+      <Suspense fallback={null}>
+        <BatchRename />
+      </Suspense>
       <DragGhost />
       <Toasts />
-      <Onboarding />
+      <Suspense fallback={null}>
+        <Onboarding />
+      </Suspense>
     </div>
   );
 }
@@ -115,15 +138,19 @@ function Content({ dropTarget }: { dropTarget: string | null }) {
   const view = useStore((s) => s.view);
   const filter = useStore((s) => s.filter);
   const error = useListing((s) => s.error);
-  const empty = useListing((s) => !s.loading && s.entries.length === 0);
+  const entries = useListing((s) => s.entries);
+  const loading = useListing((s) => s.loading);
   const path = useListing((s) => s.path);
+  const permission = !!error && /operation not permitted|permission denied/i.test(error);
+  const empty = !loading && !error && entries.length === 0;
 
-  if (error) {
+  // With nothing on screen there's nothing to keep: the full-page notice is the honest answer.
+  if (error && entries.length === 0) {
     return (
       <Notice icon={<FolderX size={28} strokeWidth={1.5} />} title="Can’t open this folder" detail={error}>
         <div className="mt-3 flex gap-2">
           <Button onClick={() => void reload(path)}>Try again</Button>
-          {/operation not permitted|permission denied/i.test(error) && <Button onClick={() => void attempt(openPrivacySettings)}>Open Full Disk Access settings</Button>}
+          {permission && <Button onClick={() => void attempt(openPrivacySettings)}>Open Full Disk Access settings</Button>}
         </div>
       </Notice>
     );
@@ -131,6 +158,22 @@ function Content({ dropTarget }: { dropTarget: string | null }) {
 
   return (
     <div className={clsx("relative flex min-h-0 flex-1 flex-col", dropTarget === path && "bg-accent-soft/40")}>
+      {/* A failed refresh keeps the last listing on screen under a compact, retryable banner. */}
+      {error && (
+        <div role="status" className="flex h-8 shrink-0 items-center gap-2 border-b border-stroke px-3.5 text-caption text-muted">
+          <span className="min-w-0 flex-1 truncate" title={error}>
+            Couldn’t refresh this folder: {error}
+          </span>
+          <button type="button" className="shrink-0 text-accent hover:underline" onClick={() => void reload(path)}>
+            Retry
+          </button>
+          {permission && (
+            <button type="button" className="shrink-0 text-accent hover:underline" onClick={() => void attempt(openPrivacySettings)}>
+              Full Disk Access
+            </button>
+          )}
+        </div>
+      )}
       {view === "list" ? <ListView dropTarget={dropTarget} /> : <GridView dropTarget={dropTarget} />}
       {empty && (
         <div className="pointer-events-none absolute inset-0">
@@ -143,6 +186,26 @@ function Content({ dropTarget }: { dropTarget: string | null }) {
       )}
     </div>
   );
+}
+
+/** Holds the pane's width from the first frame, so preview code loading shifts nothing. */
+function PreviewPane() {
+  const width = useStore((s) => previewCss(s.previewWidth, s.sidebarWidth));
+  return (
+    <Suspense fallback={<aside style={{ width }} className="shrink-0 glass-divider-left" />}>
+      <Preview />
+    </Suspense>
+  );
+}
+
+/** Runs `fn` when the browser is idle, so native setup never delays the first paint. */
+function onIdle(fn: () => void) {
+  if (typeof requestIdleCallback === "function") {
+    const id = requestIdleCallback(fn, { timeout: 1000 });
+    return () => cancelIdleCallback(id);
+  }
+  const id = setTimeout(fn, 0);
+  return () => clearTimeout(id);
 }
 
 function Notice({ icon, title, detail, children }: { icon?: React.ReactNode; title: string; detail: string; children?: React.ReactNode }) {

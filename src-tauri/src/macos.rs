@@ -401,7 +401,9 @@ pub fn thumbnail_png(path: &str, px: f64) -> Option<Vec<u8>> {
     unsafe {
         QLThumbnailGenerator::sharedGenerator().generateBestRepresentationForRequest_completionHandler(&request, &done)
     };
-    rx.recv_timeout(std::time::Duration::from_secs(10)).ok().flatten()
+    // Quick Look answers from its cache in milliseconds; three seconds is generous and keeps
+    // a stuck generator from holding a blocking thread for the rest of the session.
+    rx.recv_timeout(std::time::Duration::from_secs(3)).ok().flatten()
 }
 
 /// Puts file URLs on the general pasteboard so Finder and other apps can paste them.

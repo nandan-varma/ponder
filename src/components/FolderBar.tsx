@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, GitBranch, LayoutGrid, List } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useDropTarget } from "../lib/dnd";
 import { gitTitle } from "../lib/git";
 import { glyphs } from "../lib/keys";
 import { useListing } from "../lib/listing";
@@ -34,18 +35,21 @@ export function FolderBar() {
 
       <PathBar path={tab.path} home={home} />
 
-      {git?.branch && (
-        <span
-          title={gitTitle(git, tildify(git.root, home))}
-          className="flex h-6 max-w-56 shrink-0 items-center gap-1 rounded-md bg-accent-soft px-2 font-mono text-caption text-fg"
-        >
-          <GitBranch size={11} className="shrink-0 text-accent" />
-          <span className="truncate">{git.branch}</span>
-          {git.dirty > 0 && <span className="shrink-0 text-muted">●{git.dirty}</span>}
-          {!!git.ahead && <span className="shrink-0">↑{git.ahead}</span>}
-          {!!git.behind && <span className="shrink-0">↓{git.behind}</span>}
-        </span>
-      )}
+      {/* Fixed slot: the path bar doesn't re-truncate when the repository's branch arrives. */}
+      <span className="flex h-6 w-32 shrink-0 items-center">
+        {git?.branch && (
+          <span
+            title={gitTitle(git, tildify(git.root, home))}
+            className="flex h-6 max-w-full items-center gap-1 rounded-md bg-accent-soft px-2 font-mono text-caption text-fg [animation:fade_150ms_ease-out]"
+          >
+            <GitBranch size={11} className="shrink-0 text-accent" />
+            <span className="truncate">{git.branch}</span>
+            {git.dirty > 0 && <span className="shrink-0 text-muted">●{git.dirty}</span>}
+            {!!git.ahead && <span className="shrink-0">↑{git.ahead}</span>}
+            {!!git.behind && <span className="shrink-0">↓{git.behind}</span>}
+          </span>
+        )}
+      </span>
 
       <div className="min-w-2 flex-1" />
 
@@ -80,6 +84,8 @@ export function FolderBar() {
 
 function PathBar({ path, home }: { path: string; home: string }) {
   const { navigate, newTab } = useStore.getState();
+  // Breadcrumbs are drop targets but never spring-load (that would navigate under the drag).
+  const dropTarget = useDropTarget();
   const editing = useStore((s) => s.pathEditing);
   // Inside home, the trail starts at `~`.
   const inHome = home !== "" && (path === home || path.startsWith(home + "/"));
@@ -118,6 +124,7 @@ function PathBar({ path, home }: { path: string; home: string }) {
               className={clsx(
                 "truncate rounded-md px-1.5 py-0.5 transition-colors hover:bg-hover",
                 last ? "text-body font-semibold text-fg" : "text-body text-muted hover:text-fg",
+                dropTarget === p && "bg-accent-soft text-fg",
               )}
             >
               {p === home ? "~" : basename(p)}
@@ -229,10 +236,10 @@ function PathField({ path, home }: { path: string; home: string }) {
           }
           if (e.key === "Enter") void go(e.currentTarget.value);
         }}
-        className="h-7 w-full min-w-0 rounded-lg bg-hover px-2.5 font-mono text-xs ring-1 ring-accent/60 outline-none select-text"
+        className="h-7 w-full min-w-0 rounded-lg bg-hover px-2.5 font-mono text-xs ring-1 ring-focus/60 outline-none select-text"
       />
       {matches.length > 0 && (
-        <ul className="absolute top-8 left-0 z-30 max-h-64 w-full overflow-y-auto rounded-lg border border-stroke bg-popover p-1 font-mono text-xs shadow-lg">
+        <ul className="absolute top-8 left-0 z-30 max-h-64 w-full overflow-y-auto rounded-lg border border-stroke bg-popover p-1 font-mono text-xs shadow-popover">
           {matches.map((m) => (
             <li key={m}>
               <button

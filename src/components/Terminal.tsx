@@ -4,33 +4,58 @@ import "@xterm/xterm/css/xterm.css";
 import { CornerDownLeft, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { spawn, type IPty } from "tauri-pty";
+import { TERMINAL_ZONE } from "../lib/dropTarget";
 import { useListing } from "../lib/listing";
 import { tildify } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
 import { isVirtual, useStore } from "../lib/store";
+import { getTerminalHeight, setTerminalHeight } from "../lib/terminalHeight";
 import { toast } from "../lib/toast";
 import { Splitter } from "./ui";
 
 const dark = window.matchMedia("(prefers-color-scheme: dark)");
 
-/** A theme token resolved to the rgb() string xterm can parse. */
-function token(name: string) {
+/** A color token resolved to the rgb() string xterm parses; a probe resolves hsl() and mixes. */
+function token(name: string, fallback: string) {
   const probe = document.createElement("span");
-  probe.style.color = `var(${name})`;
+  probe.style.color = `var(${name}, ${fallback})`;
   document.body.append(probe);
   const color = getComputedStyle(probe).color;
   probe.remove();
   return color;
 }
 
+/** The ANSI palette lives in the theme tokens, so the terminal is readable in light and dark. */
+const ANSI: Record<string, string> = {
+  black: "--ansi-black",
+  red: "--ansi-red",
+  green: "--ansi-green",
+  yellow: "--ansi-yellow",
+  blue: "--ansi-blue",
+  magenta: "--ansi-magenta",
+  cyan: "--ansi-cyan",
+  white: "--ansi-white",
+  brightBlack: "--ansi-bright-black",
+  brightRed: "--ansi-bright-red",
+  brightGreen: "--ansi-bright-green",
+  brightYellow: "--ansi-bright-yellow",
+  brightBlue: "--ansi-bright-blue",
+  brightMagenta: "--ansi-bright-magenta",
+  brightCyan: "--ansi-bright-cyan",
+  brightWhite: "--ansi-bright-white",
+};
+
 /** Built from the theme tokens, so it follows light/dark; transparent so the terminal sits on the card's glass. */
 function theme(): ITheme {
-  const accent = token("--color-accent");
+  const style = getComputedStyle(document.documentElement);
+  const accent = token("--accent", "CanvasText");
+  const ansi = Object.fromEntries(Object.entries(ANSI).map(([key, name]) => [key, style.getPropertyValue(name).trim()]));
   return {
-    background: "#00000000",
-    foreground: token("--color-fg"),
+    background: style.getPropertyValue("--terminal-bg").trim() || "transparent",
+    foreground: token("--fg", "CanvasText"),
     cursor: accent,
     selectionBackground: accent.replace("rgb(", "rgba(").replace(")", ", 0.25)"),
+    ...ansi,
   };
 }
 
@@ -48,7 +73,9 @@ export function Terminal() {
   });
   const path = useListing((s) => s.path);
   const home = useStore((s) => s.home);
-  const [height, setHeight] = useState(260);
+  // Shared with App's lazy fallback, so the panel doesn't change size when xterm arrives.
+  const [height, setHeight] = useState(getTerminalHeight);
+  useEffect(() => setTerminalHeight(height), [height]);
 
   useEffect(() => {
     const term = new XTerm({
@@ -109,6 +136,18 @@ export function Terminal() {
     // The shell lives for the panel's lifetime; cwd changes go through "cd here".
   }, []);
 
+  // A file dropped on the terminal becomes its quoted path on the input line, never a copy.
+  useEffect(() => {
+    const onInsert = (e: Event) => {
+      const paths = (e as CustomEvent<string[]>).detail;
+      if (!paths?.length) return;
+      pty.current?.write(paths.map(quote).join(" ") + " ");
+      host.current?.querySelector("textarea")?.focus();
+    };
+    window.addEventListener("ponder:terminal-insert", onInsert);
+    return () => window.removeEventListener("ponder:terminal-insert", onInsert);
+  }, []);
+
   const cdHere = () => {
     pty.current?.write(`\x15cd ${quote(path)}\r`);
     setCwd(path);
@@ -116,7 +155,7 @@ export function Terminal() {
   };
 
   return (
-    <section style={{ height }} className="relative flex shrink-0 flex-col glass-divider-top">
+    <section style={{ height }} data-drop={TERMINAL_ZONE} className="relative flex shrink-0 flex-col glass-divider-top">
       <Splitter
         label="Resize terminal"
         horizontal

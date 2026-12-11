@@ -12,14 +12,14 @@ import {
   type SubmenuOptions,
 } from "@tauri-apps/api/menu";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { api, iconUrl } from "./api";
-import { describe, log } from "./log";
-import { tagGlyph } from "./menuIcons";
+import { api, iconUrl, type App, type Tag } from "./api";
+import { describe, ignore, log } from "./log";
+import { tagGlyph, tagGlyphNow } from "./menuIcons";
 import { tagLabels } from "./tags";
 import { command, commands, run, runFromMenu, toggleTag, type Command } from "./commands";
 import { blockedInSettings, isEditable, modalOpen } from "./keyboard";
 import { useListing } from "./listing";
-import { trashDir } from "./path";
+import { basename, extname, trashDir } from "./path";
 import { useStore } from "./store";
 import { attempt, toast } from "./toast";
 import { useJournal } from "./undo";
@@ -55,6 +55,9 @@ function item(id: string, title?: string): Item {
 /** Native context menu for the selection, or for the folder background when nothing is targeted. */
 export async function showContextMenu(onItem: boolean) {
   const { cut } = useStore.getState();
+  // Fill the caches in the background; the menu below only ever reads them.
+  if (onItem) warmOpenWith(useStore.getState().selection[0]);
+  warmTags();
   const items: Item[] = onItem
     ? [
         item("file.open"),
@@ -63,7 +66,7 @@ export async function showContextMenu(onItem: boolean) {
         sep,
         item("open.editor"),
         item("open.finder"),
-        ...(await openWith()),
+        ...openWith(),
         item("file.share"),
         sep,
         ...(command("file.putBack").enabled!() ? [item("file.putBack")] : []),
@@ -79,7 +82,7 @@ export async function showContextMenu(onItem: boolean) {
         item("edit.cut"),
         item("edit.copyPath"),
         item("edit.copyName"),
-        ...(await tagItems()),
+        ...tagItems(),
         ...gitItems(),
       ]
     : [
@@ -101,19 +104,33 @@ export async function showContextMenu(onItem: boolean) {
 }
 
 
-/** Tags submenu: Finder's standard tags plus any others on the selection, checked when all selected items have them. */
-async function tagItems(): Promise<Item[]> {
+/** Finder's standard tags, cached for the session; a menu opened before they arrive omits them. */
+let standardTags: Tag[] | undefined;
+
+function warmTags() {
+  if (standardTags) return;
+  void tagLabels().then((tags) => {
+    // tagLabels caches a failure as [] and retries on its own, so only a real answer is kept.
+    if (tags.length) standardTags = tags;
+  });
+}
+
+/** Tags submenu: the standard tags plus any others on the selection, checked when all items have them. */
+function tagItems(): Item[] {
+  const labels = standardTags;
+  if (!labels) {
+    warmTags();
+    return [];
+  }
   const sel = new Set(useStore.getState().selection);
   const entries = useListing.getState().entries.filter((e) => sel.has(e.path));
-  // Standard tags first, then others on the selection; each with its color dot, checked when every item has it.
-  const tags = new Map([...(await tagLabels()), ...entries.flatMap((e) => e.tags ?? [])].map((t) => [t.name, t.color]));
-  const items: Item[] = await Promise.all(
-    [...tags].map(async ([name, color]) => {
-      const on = entries.length > 0 && entries.every((e) => e.tags?.some((t) => t.name === name));
-      const icon = await tagGlyph(color, on);
-      return icon ? { text: name, icon, action: () => void toggleTag(name) } : { text: name, checked: on, action: () => void toggleTag(name) };
-    }),
-  );
+  const tags = new Map([...labels, ...entries.flatMap((e) => e.tags ?? [])].map((t) => [t.name, t.color]));
+  const items: Item[] = [...tags].map(([name, color]) => {
+    const on = entries.length > 0 && entries.every((e) => e.tags?.some((t) => t.name === name));
+    // A dot that hasn't been drawn yet costs the icon, not the menu; the text stays.
+    const icon = tagGlyphNow(color, on);
+    return icon ? { text: name, icon, action: () => void toggleTag(name) } : { text: name, checked: on, action: () => void toggleTag(name) };
+  });
   return items.length ? [sep, { text: "Tags", items }] : [];
 }
 
@@ -173,25 +190,73 @@ async function materialize(items: Item[]): Promise<(MenuItem | CheckMenuItem | S
   );
 }
 
-/** "Open With" submenu for the first selected item, default app first. */
-async function openWith(): Promise<Item[]> {
-  const path = useStore.getState().selection[0];
-  const apps = path ? ((await attempt(() => api.openWithApps(path))) ?? []) : [];
-  if (!apps.length) return [];
-  const icons = await Promise.all(
-    apps.map((a) =>
-      fetch(iconUrl(a.path, 16))
-        .then((r) => (r.ok ? r.arrayBuffer() : undefined))
-        .catch(() => undefined),
-    ),
+/**
+ * Open With needs an IPC for the apps and one request per icon, which used to delay the
+ * whole menu. Both are cached per extension (a bundle is its own kind) and warmed when
+ * the selection changes. A cold cache just leaves the submenu out; it appears next time.
+ */
+const appsByKind = new Map<string, App[]>();
+const appIcons = new Map<string, Uint8Array>();
+const iconLoads = new Set<string>();
+
+/** Files of one kind share their apps; an app bundle is a kind of its own. */
+const kindOf = (path: string) =>
+  path.toLowerCase().endsWith(".app") ? path : extname(basename(path)).toLowerCase() || basename(path);
+
+function loadAppIcon(appPath: string) {
+  if (appIcons.has(appPath) || iconLoads.has(appPath)) return;
+  iconLoads.add(appPath);
+  void fetch(iconUrl(appPath, 16))
+    .then(async (r) => {
+      if (r.ok) appIcons.set(appPath, new Uint8Array(await r.arrayBuffer()));
+    })
+    // An app without a readable icon just shows as text; not worth a log line.
+    .catch(() => {})
+    .finally(() => iconLoads.delete(appPath));
+}
+
+/** Fetches, in the background, the apps that open `path` so the next Open With is instant. */
+function warmOpenWith(path: string | undefined) {
+  if (!path) return;
+  const kind = kindOf(path);
+  if (appsByKind.has(kind)) return;
+  appsByKind.set(kind, []);
+  void api.openWithApps(path).then(
+    (apps) => {
+      appsByKind.set(kind, apps);
+      apps.forEach((a) => loadAppIcon(a.path));
+    },
+    // api.ts logged it; let the next open try again.
+    () => appsByKind.delete(kind),
   );
-  const items: Item[] = apps.map((a, i) => ({
-    text: i === 0 ? `${a.name} (default)` : a.name,
-    ...(icons[i] && { icon: new Uint8Array(icons[i]) }),
-    action: () => void attempt(() => openPath(path!, a.path)),
-  }));
+}
+
+/** "Open With" submenu for the first selected item, default app first, from the cache only. */
+function openWith(): Item[] {
+  const path = useStore.getState().selection[0];
+  if (!path) return [];
+  const kind = kindOf(path);
+  if (!appsByKind.has(kind)) warmOpenWith(path);
+  const apps = appsByKind.get(kind) ?? [];
+  const items: Item[] = apps.map((a, i) => {
+    const icon = appIcons.get(a.path);
+    return {
+      text: i === 0 ? `${a.name} (default)` : a.name,
+      ...(icon && { icon }),
+      action: () => void attempt(() => openPath(path, a.path)),
+    };
+  });
   if (items.length > 1) items.splice(1, 0, sep);
-  return [{ text: "Open With", items }];
+  return items.length ? [{ text: "Open With", items }] : [];
+}
+
+/** The Tags submenu's dots, rasterised once per session while idle so its first open is instant. */
+async function prewarmTagGlyphs() {
+  const labels = await tagLabels();
+  if (!labels.length) return;
+  standardTags = labels;
+  const colors = new Set([0, 1, 2, 3, 4, 5, 6, 7, ...labels.map((t) => t.color)]);
+  await Promise.all([...colors].flatMap((c) => [tagGlyph(c, false), tagGlyph(c, true)]));
 }
 
 /** Items placed by hand in the menu bar rather than by group. */
@@ -264,8 +329,10 @@ export async function installMenuBar() {
 
   // Mirror enabled state (selection, current folder) into the menu bar.
   const shown = new Map<MenuItem, boolean>();
-  const refresh = () => {
+  /** Re-evaluates the items `only` accepts; without it, all of them. */
+  const reconcile = (only?: (c: Command) => boolean) => {
     for (const [c, m] of live) {
+      if (only && !only(c)) continue;
       // Undo/Redo stay enabled in text fields, where they edit the text.
       const text = (c.id === "edit.undo" || c.id === "edit.redo") && isEditable(document.activeElement);
       const on = text || ((c.enabled?.() ?? true) && !blocked(c));
@@ -273,13 +340,34 @@ export async function installMenuBar() {
       shown.set(m, on);
     }
   };
-  refresh();
-  const unsubs = [useStore.subscribe(refresh), useListing.subscribe(refresh), useJournal.subscribe(refresh)];
-  document.addEventListener("focusin", refresh);
-  document.addEventListener("focusout", refresh);
+  // One pass per frame: a reload touches several stores in a row.
+  let frame = 0;
+  const refresh = () => {
+    if (!frame) {
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        reconcile();
+      });
+    }
+  };
+  /** Focus moving only changes the items tied to typing (⌘⌫, ⌘↑/↓, Undo/Redo). */
+  const refreshText = () =>
+    reconcile((c) => c.id === "edit.undo" || c.id === "edit.redo" || TEXT_KEYS.test(menuAccelerator(c) ?? ""));
+  reconcile();
+  const unsubStore = useStore.subscribe((s, prev) => {
+    refresh();
+    if (s.selection[0] !== prev.selection[0]) warmOpenWith(s.selection[0]);
+  });
+  const unsubs = [unsubStore, useListing.subscribe(refresh), useJournal.subscribe(refresh)];
+  document.addEventListener("focusin", refreshText);
+  document.addEventListener("focusout", refreshText);
+  void prewarmTagGlyphs().catch(ignore("menu glyphs"));
+  // The first context menu on whatever is already selected is warm too.
+  warmOpenWith(useStore.getState().selection[0]);
   return () => {
     unsubs.forEach((u) => u());
-    document.removeEventListener("focusin", refresh);
-    document.removeEventListener("focusout", refresh);
+    if (frame) cancelAnimationFrame(frame);
+    document.removeEventListener("focusin", refreshText);
+    document.removeEventListener("focusout", refreshText);
   };
 }

@@ -12,7 +12,7 @@ export function Toasts() {
           title="Click to dismiss"
           onClick={() => dismiss(t.id)}
           className={clsx(
-            "pointer-events-auto max-w-md select-text rounded-xl border border-stroke bg-popover px-3.5 py-2 text-xs shadow-float backdrop-blur-xl [animation:rise_200ms_var(--ease-out)]",
+            "pointer-events-auto max-w-md select-text rounded-xl border border-stroke bg-popover px-3.5 py-2 text-xs shadow-popover backdrop-blur-xl [animation:rise_200ms_var(--ease-out)]",
             t.tone === "error" && "text-danger",
           )}
         >

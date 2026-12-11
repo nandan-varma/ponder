@@ -1,201 +1,17 @@
+//! Moving bytes: recursive copy (APFS clones where possible, streamed otherwise) with
+//! progress and cancellation, moves that rename on one volume and copy-then-delete across
+//! volumes, Finder-style collision resolution, Trash via `NSFileManager`, and exact
+//! relocate pairs for undo. `mod.rs` lists folders and names items; this module changes
+//! what is on disk.
+
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
+use super::{file_name, regular, same_file, unique_path};
 use crate::error::{Error, Result};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
-#[serde(rename_all = "lowercase")]
-pub enum Kind {
-    Dir,
-    File,
-    Symlink,
-}
-
-#[derive(Debug, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct Entry {
-    pub name: String,
-    pub path: String,
-    pub kind: Kind,
-    /// Kind of the symlink target; equals `kind` for non-links.
-    pub target_kind: Kind,
-    pub size: u64,
-    pub modified: u64,
-    pub created: u64,
-    pub hidden: bool,
-    /// Finder tags; absent when untagged.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tags: Vec<crate::tags::Tag>,
-}
-
-#[derive(Debug, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
-pub struct Place {
-    pub name: String,
-    pub path: String,
-    pub icon: &'static str,
-    /// A mounted volume that can be unmounted (not the boot volume's symlink).
-    pub ejectable: bool,
-}
-
-fn millis(t: std::io::Result<std::time::SystemTime>) -> u64 {
-    t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
-}
-
-fn flagged_hidden(meta: &fs::Metadata) -> bool {
-    use std::os::macos::fs::MetadataExt;
-    meta.st_flags() & libc::UF_HIDDEN != 0
-}
-
-fn kind_of(ft: fs::FileType) -> Kind {
-    if ft.is_symlink() {
-        Kind::Symlink
-    } else if ft.is_dir() {
-        Kind::Dir
-    } else {
-        Kind::File
-    }
-}
-
-pub fn entry(path: &Path) -> Result<Entry> {
-    let meta = fs::symlink_metadata(path)?;
-    let kind = kind_of(meta.file_type());
-    let target = if kind == Kind::Symlink { fs::metadata(path).ok() } else { None };
-    let target_kind = target.as_ref().map_or(kind, |m| kind_of(m.file_type()));
-    let name = path.file_name().map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy()).into_owned();
-    Ok(Entry {
-        hidden: name.starts_with('.') || flagged_hidden(&meta),
-        tags: crate::tags::read(path),
-        size: target.as_ref().unwrap_or(&meta).len(),
-        modified: millis(meta.modified()),
-        created: millis(meta.created()),
-        path: path.to_string_lossy().into_owned(),
-        name,
-        kind,
-        target_kind,
-    })
-}
-
-/// Below this many entries a single thread beats the cost of spawning more.
-const PARALLEL_MIN: usize = 2_048;
-
-pub fn list_dir(path: &Path) -> Result<Vec<Entry>> {
-    let paths: Vec<PathBuf> = fs::read_dir(path)?.filter_map(|e| e.ok().map(|e| e.path())).collect();
-    // Entries that vanish or deny access mid-listing are skipped, not fatal.
-    let stat = |chunk: &[PathBuf]| chunk.iter().filter_map(|p| entry(p).ok()).collect::<Vec<_>>();
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(paths.len() / PARALLEL_MIN);
-    if threads <= 1 {
-        return Ok(stat(&paths));
-    }
-    // stat() is a syscall per entry; spreading it over cores cuts large folders' load time.
-    let chunks = paths.chunks(paths.len().div_ceil(threads));
-    Ok(std::thread::scope(|s| {
-        let handles: Vec<_> = chunks.map(|c| s.spawn(move || stat(c))).collect();
-        handles.into_iter().flat_map(|h| h.join().expect("list_dir worker panicked")).collect()
-    }))
-}
-
-/// A name usable as one path component: what rename, New Folder and New File accept.
-fn validate_name(name: &str) -> Result<()> {
-    if name.is_empty() || name.contains('/') || name == "." || name == ".." {
-        return Err(Error::Msg(format!("“{name}” is not a valid name")));
-    }
-    Ok(())
-}
-
-/// Returns `dir/name`, or `dir/stem N.ext` when that already exists — Finder's naming.
-pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
-    // symlink_metadata, so a dangling symlink still counts as a name already taken.
-    let free = |p: &Path| p.symlink_metadata().is_err();
-    let candidate = dir.join(name);
-    if free(&candidate) {
-        return candidate;
-    }
-    let p = Path::new(name);
-    let stem = p.file_stem().map_or(name.into(), |s| s.to_string_lossy());
-    let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-    (2..)
-        .map(|n| dir.join(format!("{stem} {n}{ext}")))
-        .find(|p| free(p))
-        .expect("unbounded range always yields a free name")
-}
-
-pub fn create_dir(parent: &Path, name: &str) -> Result<PathBuf> {
-    validate_name(name)?;
-    let path = unique_path(parent, name);
-    fs::create_dir(&path)?;
-    Ok(path)
-}
-
-pub fn create_file(parent: &Path, name: &str) -> Result<PathBuf> {
-    validate_name(name)?;
-    let path = unique_path(parent, name);
-    fs::File::create_new(&path)?;
-    Ok(path)
-}
-
-pub fn rename(from: &Path, name: &str) -> Result<PathBuf> {
-    validate_name(name)?;
-    let to = from.with_file_name(name);
-    // Case-only renames on case-insensitive volumes resolve to the same file.
-    if to.symlink_metadata().is_ok() && !same_file(from, &to) {
-        return Err(Error::Msg(format!("“{name}” already exists")));
-    }
-    if same_file(from, &to) {
-        fs::rename(from, &to)?;
-    } else {
-        move_one(from, &to)?;
-    }
-    Ok(to)
-}
-
-fn same_file(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    matches!((a.symlink_metadata(), b.symlink_metadata()), (Ok(a), Ok(b)) if a.dev() == b.dev() && a.ino() == b.ino())
-}
-
-/// Copies without progress or cancellation.
-fn copy_recursive(from: &Path, to: &Path) -> Result<()> {
-    let mut progress = CopyProgress { copied: 0, total: 0, current: String::new() };
-    copy_with_progress(from, to, &mut progress, &mut |_| {}, &|| false).map(|_| ())
-}
-
-fn c_path(p: &Path) -> Result<std::ffi::CString> {
-    use std::os::unix::ffi::OsStrExt;
-    std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|e| Error::Msg(e.to_string()))
-}
-
-/// APFS copy-on-write clone; fails if `to` exists. False when the volume can't clone.
-fn clone_file(from: &Path, to: &Path) -> Result<bool> {
-    if unsafe { libc::clonefile(c_path(from)?.as_ptr(), c_path(to)?.as_ptr(), 0) } == 0 {
-        return Ok(true);
-    }
-    let err = std::io::Error::last_os_error();
-    let unsupported = matches!(err.raw_os_error(), Some(libc::EXDEV | libc::ENOTSUP | libc::ENOSYS));
-    if unsupported { Ok(false) } else { Err(err.into()) }
-}
-
-fn remove_partial(path: &Path) -> Result<()> {
-    if let Ok(meta) = fs::symlink_metadata(path) {
-        if meta.is_dir() { fs::remove_dir_all(path)? } else { fs::remove_file(path)? }
-    }
-    Ok(())
-}
-
-fn file_name(p: &Path) -> Result<String> {
-    p.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .ok_or_else(|| Error::Msg(format!("{} has no file name", p.display())))
-}
 
 /// How to settle a name already taken in the destination.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -233,6 +49,34 @@ pub struct CopyProgress {
     pub current: String,
 }
 
+/// Copies without progress or cancellation.
+fn copy_recursive(from: &Path, to: &Path) -> Result<()> {
+    let mut progress = CopyProgress { copied: 0, total: 0, current: String::new() };
+    copy_with_progress(from, to, &mut progress, &mut |_| {}, &|| false).map(|_| ())
+}
+
+fn c_path(p: &Path) -> Result<std::ffi::CString> {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|e| Error::Msg(e.to_string()))
+}
+
+/// APFS copy-on-write clone; fails if `to` exists. False when the volume can't clone.
+fn clone_file(from: &Path, to: &Path) -> Result<bool> {
+    if unsafe { libc::clonefile(c_path(from)?.as_ptr(), c_path(to)?.as_ptr(), 0) } == 0 {
+        return Ok(true);
+    }
+    let err = std::io::Error::last_os_error();
+    let unsupported = matches!(err.raw_os_error(), Some(libc::EXDEV | libc::ENOTSUP | libc::ENOSYS));
+    if unsupported { Ok(false) } else { Err(err.into()) }
+}
+
+fn remove_partial(path: &Path) -> Result<()> {
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.is_dir() { fs::remove_dir_all(path)? } else { fs::remove_file(path)? }
+    }
+    Ok(())
+}
+
 /// Total bytes below `path`, giving up when the user cancels: the walk of a huge tree
 /// would otherwise run to the end before the copy loop notices.
 fn copy_size(path: &Path, cancelled: &impl Fn() -> bool) -> Result<u64> {
@@ -252,6 +96,16 @@ fn copy_size(path: &Path, cancelled: &impl Fn() -> bool) -> Result<u64> {
     } else {
         Ok(meta.len())
     }
+}
+
+/// Whether moving `sources` into `dest` has to copy: they sit on a different device.
+/// `dest` is followed (the bytes land in the resolved folder); a source is not, since a
+/// symlink moves as its own link. Unreadable paths don't count: the transfer fails on its own.
+pub(crate) fn across_volumes<'a>(sources: impl IntoIterator<Item = &'a Path>, dest: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(dest) = fs::metadata(dest) else { return false };
+    let dest = dest.dev();
+    sources.into_iter().filter_map(|p| p.symlink_metadata().ok()).any(|m| m.dev() != dest)
 }
 
 fn copy_with_progress(
@@ -293,12 +147,6 @@ fn copy_with_progress(
         return stream_file(from, to, meta.len(), progress, notify, cancelled);
     }
     Ok(true)
-}
-
-/// Fails for FIFOs, sockets and devices: opening a FIFO blocks until a writer appears,
-/// and a device can stream forever.
-pub(crate) fn regular(path: &Path, meta: &fs::Metadata) -> Result<()> {
-    if meta.is_file() { Ok(()) } else { Err(Error::Msg(format!("“{}” is not a regular file", path.display()))) }
 }
 
 /// Byte copy for volumes that can't clone, then the metadata a clone would have kept.
@@ -364,8 +212,29 @@ fn collision(src: &Path, dest: &Path) -> Option<PathBuf> {
 }
 
 /// Sources whose name is already taken in `dest`.
-pub fn conflicts(sources: &[PathBuf], dest: &Path) -> Vec<PathBuf> {
+pub(crate) fn conflicts(sources: &[PathBuf], dest: &Path) -> Vec<PathBuf> {
     sources.iter().filter(|s| collision(s, dest).is_some()).cloned().collect()
+}
+
+/// What a transfer does to one source. Within a volume a move is a rename; across volumes
+/// it copies first — with progress and cancellation — and removes the source only after
+/// the copy holds every byte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Copy,
+    MoveRename,
+    MoveCopy,
+}
+
+impl Op {
+    fn moves(self) -> bool {
+        self != Self::Copy
+    }
+
+    /// Reports progress and honours cancel: the bytes are copied.
+    fn copies(self) -> bool {
+        self != Self::MoveRename
+    }
 }
 
 /// Copies or moves `sources` into `dest`, settling name collisions with `resolve`.
@@ -374,7 +243,7 @@ pub fn transfer(sources: &[PathBuf], dest: &Path, mv: bool, resolve: impl Fn(&Pa
     transfer_with_progress(sources, dest, mv, resolve, |_| {}, || false)
 }
 
-pub fn transfer_with_progress(
+pub(crate) fn transfer_with_progress(
     sources: &[PathBuf],
     dest: &Path,
     mv: bool,
@@ -382,8 +251,38 @@ pub fn transfer_with_progress(
     notify: impl FnMut(&CopyProgress),
     cancelled: impl Fn() -> bool,
 ) -> Result<Transferred> {
+    let op = |src: &Path| match (mv, across_volumes(std::iter::once(src), dest)) {
+        (false, _) => Op::Copy,
+        (true, false) => Op::MoveRename,
+        (true, true) => Op::MoveCopy,
+    };
+    run_transfer(sources, dest, resolve, notify, cancelled, op)
+}
+
+/// The cross-volume path, forced on one device — for tests.
+#[cfg(test)]
+fn transfer_as_if_across_volumes(
+    sources: &[PathBuf],
+    dest: &Path,
+    mv: bool,
+    resolve: impl Fn(&Path) -> Resolve,
+    notify: impl FnMut(&CopyProgress),
+    cancelled: impl Fn() -> bool,
+) -> Result<Transferred> {
+    let op = |_: &Path| if mv { Op::MoveCopy } else { Op::Copy };
+    run_transfer(sources, dest, resolve, notify, cancelled, op)
+}
+
+fn run_transfer(
+    sources: &[PathBuf],
+    dest: &Path,
+    resolve: impl Fn(&Path) -> Resolve,
+    notify: impl FnMut(&CopyProgress),
+    cancelled: impl Fn() -> bool,
+    op: impl Fn(&Path) -> Op,
+) -> Result<Transferred> {
     let mut out = Transferred::default();
-    match transfer_impl(sources, dest, mv, resolve, notify, cancelled, &mut out) {
+    match transfer_impl(sources, dest, resolve, notify, cancelled, op, &mut out) {
         Ok(()) => Ok(out),
         Err(err) if !out.created.is_empty() => {
             out.error = Some(err.to_string());
@@ -396,19 +295,19 @@ pub fn transfer_with_progress(
 fn transfer_impl(
     sources: &[PathBuf],
     dest: &Path,
-    mv: bool,
     resolve: impl Fn(&Path) -> Resolve,
     mut notify: impl FnMut(&CopyProgress),
     cancelled: impl Fn() -> bool,
+    op: impl Fn(&Path) -> Op,
     out: &mut Transferred,
 ) -> Result<()> {
-    let verb = if mv { "move" } else { "copy" };
+    let verb = if sources.iter().any(|s| op(s.as_path()).moves()) { "move" } else { "copy" };
     // Only a progress estimate: an unreadable source fails on its own turn, after earlier items.
-    let total = if mv {
-        0
-    } else {
-        sources.iter().map(|p| copy_size(p, &cancelled).unwrap_or(0)).fold(0u64, u64::saturating_add)
-    };
+    let total = sources
+        .iter()
+        .filter(|p| op(p.as_path()).copies())
+        .map(|p| copy_size(p, &cancelled).unwrap_or(0))
+        .fold(0u64, u64::saturating_add);
     let mut progress = CopyProgress { copied: 0, total, current: String::new() };
     notify(&progress);
     for src in sources {
@@ -419,7 +318,8 @@ fn transfer_impl(
         // Check the source before touching a conflicting destination. In
         // particular, Replace must not trash a valid file for a stale drag.
         fs::symlink_metadata(src)?;
-        if mv && src.parent() == Some(dest) {
+        let mode = op(src);
+        if mode.moves() && src.parent() == Some(dest) {
             out.sources.push(src.clone());
             out.created.push(src.clone());
             continue;
@@ -451,10 +351,9 @@ fn transfer_impl(
             },
             None => unique_path(dest, &file_name(src)?),
         };
-        let result = if mv {
-            move_one(src, &to).map(|_| true)
-        } else {
-            copy_with_progress(src, &to, &mut progress, &mut notify, &cancelled)
+        let result = match mode {
+            Op::MoveRename => move_one(src, &to).map(|_| true),
+            Op::Copy | Op::MoveCopy => copy_with_progress(src, &to, &mut progress, &mut notify, &cancelled),
         };
         if matches!(result, Ok(false)) {
             remove_partial(&to)?;
@@ -467,7 +366,7 @@ fn transfer_impl(
             break;
         }
         if let Err(err) = result {
-            if !mv && !matches!(&err, Error::Io(e) if e.kind() == std::io::ErrorKind::AlreadyExists) {
+            if mode.copies() && !matches!(&err, Error::Io(e) if e.kind() == std::io::ErrorKind::AlreadyExists) {
                 remove_partial(&to)?;
             }
             if let Some((original, trashed)) = replaced {
@@ -483,12 +382,26 @@ fn transfer_impl(
         }
         out.sources.push(src.clone());
         out.created.push(to);
+        if mode == Op::MoveCopy {
+            // The copy holds every byte: only now is the source safe to remove.
+            remove_source(src)?;
+        }
+    }
+    Ok(())
+}
+
+/// Removes a source once a cross-volume copy of it succeeded.
+fn remove_source(src: &Path) -> Result<()> {
+    if fs::symlink_metadata(src)?.is_dir() {
+        fs::remove_dir_all(src)?
+    } else {
+        fs::remove_file(src)?
     }
     Ok(())
 }
 
 /// Renames without ever replacing `to`; across volumes, copies then removes.
-fn move_one(src: &Path, to: &Path) -> Result<()> {
+pub(crate) fn move_one(src: &Path, to: &Path) -> Result<()> {
     if unsafe { libc::renamex_np(c_path(src)?.as_ptr(), c_path(to)?.as_ptr(), libc::RENAME_EXCL) } == 0 {
         return Ok(());
     }
@@ -510,12 +423,7 @@ fn copy_then_remove(src: &Path, to: &Path) -> Result<()> {
         }
         return Err(err);
     }
-    if fs::symlink_metadata(src)?.is_dir() {
-        fs::remove_dir_all(src)?
-    } else {
-        fs::remove_file(src)?
-    }
-    Ok(())
+    remove_source(src)
 }
 
 /// Pairs that moved, and the first failure. Pairs after a failure stay where they were.
@@ -528,7 +436,7 @@ pub struct Relocated {
 }
 
 /// Moves each `from` to its exact `to` path; never overwrites. Undo/redo replays journaled moves with this.
-pub fn relocate(pairs: &[(PathBuf, PathBuf)]) -> Relocated {
+pub(crate) fn relocate(pairs: &[(PathBuf, PathBuf)]) -> Relocated {
     let mut out = Relocated::default();
     for (from, to) in pairs {
         if to.symlink_metadata().is_ok() && !same_file(from, to) {
@@ -556,7 +464,7 @@ pub struct Trashed {
 }
 
 /// Moves items to the Trash, remembering where each landed so it can be put back.
-pub fn trash_items(paths: &[PathBuf]) -> Trashed {
+pub(crate) fn trash_items(paths: &[PathBuf]) -> Trashed {
     use objc2_foundation::{NSFileManager, NSString, NSURL};
     let fm = NSFileManager::defaultManager();
     let mut out = Trashed::default();
@@ -583,108 +491,10 @@ pub fn trash_items(paths: &[PathBuf]) -> Trashed {
     out
 }
 
-#[derive(Debug, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[cfg_attr(test, ts(export))]
-pub struct TextPreview {
-    pub text: String,
-    pub truncated: bool,
-}
-
-/// Upper bound on what a preview reads, whatever the webview asks for.
-pub(crate) const PREVIEW_MAX: usize = 16 * 1024 * 1024;
-
-/// Reads up to `max` bytes as UTF-8; `None` for binary content.
-pub fn read_text(path: &Path, max: usize) -> Result<Option<TextPreview>> {
-    let max = max.min(PREVIEW_MAX);
-    regular(path, &fs::metadata(path)?)?;
-    let mut buf = Vec::with_capacity(max.min(64 * 1024));
-    let read = fs::File::open(path)?.take(max as u64 + 1).read_to_end(&mut buf)?;
-    let truncated = read > max;
-    buf.truncate(max);
-    if buf.contains(&0) {
-        return Ok(None);
-    }
-    let text = match String::from_utf8(buf) {
-        Ok(s) => s,
-        // A multi-byte char may be cut at the boundary; only accept that tail error.
-        Err(e) if truncated && e.utf8_error().error_len().is_none() => {
-            let valid = e.utf8_error().valid_up_to();
-            let mut b = e.into_bytes();
-            b.truncate(valid);
-            String::from_utf8(b).expect("validated prefix")
-        }
-        Err(_) => return Ok(None),
-    };
-    Ok(Some(TextPreview { text, truncated }))
-}
-
-pub fn places() -> Vec<Place> {
-    let user = [
-        (dirs::home_dir(), "home", None),
-        (dirs::desktop_dir(), "desktop", None),
-        (dirs::document_dir(), "documents", None),
-        (dirs::download_dir(), "downloads", None),
-        (dirs::home_dir().map(|h| h.join("dev")), "code", None),
-        (Some(PathBuf::from("/Applications")), "applications", None),
-        // The folder is `.Trash`, but Finder and everyone else call it "Trash".
-        (dirs::home_dir().map(|h| h.join(".Trash")), "trash", Some("Trash")),
-    ];
-    user.into_iter()
-        .filter_map(|(p, icon, name)| p.filter(|p| p.is_dir()).map(|p| (p, icon, name)))
-        .map(|(p, icon, name)| Place {
-            name: name.map_or_else(|| file_name(&p).unwrap_or_else(|_| p.display().to_string()), str::to_owned),
-            path: p.to_string_lossy().into_owned(),
-            icon,
-            ejectable: false,
-        })
-        .collect()
-}
-
-pub fn volumes() -> Vec<Place> {
-    let Ok(rd) = fs::read_dir("/Volumes") else { return vec![] };
-    let mut v: Vec<_> = rd
-        .filter_map(|e| e.ok())
-        .map(|e| Place {
-            name: e.file_name().to_string_lossy().into_owned(),
-            path: e.path().to_string_lossy().into_owned(),
-            icon: "drive",
-            ejectable: !e.file_type().is_ok_and(|t| t.is_symlink()),
-        })
-        .collect();
-    v.sort_by(|a, b| a.name.cmp(&b.name));
-    v
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn unique_path_appends_counter_before_extension() {
-        let d = tempfile::tempdir().unwrap();
-        fs::write(d.path().join("a.txt"), "").unwrap();
-        fs::write(d.path().join("a 2.txt"), "").unwrap();
-        assert_eq!(unique_path(d.path(), "a.txt"), d.path().join("a 3.txt"));
-        assert_eq!(unique_path(d.path(), "b.txt"), d.path().join("b.txt"));
-    }
-
-    #[test]
-    fn unique_path_treats_a_dangling_symlink_as_taken() {
-        let d = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink(d.path().join("gone"), d.path().join("a.txt")).unwrap();
-        assert_eq!(unique_path(d.path(), "a.txt"), d.path().join("a 2.txt"));
-    }
-
-    #[test]
-    fn new_items_reject_bad_names() {
-        let d = tempfile::tempdir().unwrap();
-        for name in ["", ".", "..", "a/b"] {
-            assert!(create_dir(d.path(), name).is_err(), "{name}");
-            assert!(create_file(d.path(), name).is_err(), "{name}");
-        }
-        assert_eq!(create_dir(d.path(), "ok").unwrap(), d.path().join("ok"));
-    }
+    use crate::fs::read_text;
 
     #[test]
     fn streamed_copy_of_deep_tree_fits_a_small_stack() {
@@ -774,6 +584,68 @@ mod tests {
     }
 
     #[test]
+    fn cross_volume_move_reports_progress_and_only_then_removes_the_source() {
+        use std::cell::Cell;
+        let d = tempfile::tempdir().unwrap();
+        let dest = d.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+        let src = d.path().join("src");
+        fs::create_dir(&src).unwrap();
+        let big = src.join("big");
+        fs::write(&big, vec![7; 2 * 1024 * 1024]).unwrap();
+        let seen = Cell::new(Vec::new());
+        let out = transfer_as_if_across_volumes(
+            std::slice::from_ref(&src),
+            &dest,
+            true,
+            |_| Resolve::Keep,
+            |p| {
+                if p.copied > 0 {
+                    seen.set(vec![p.copied, p.total]);
+                }
+            },
+            || false,
+        )
+        .unwrap();
+        assert!(!out.cancelled);
+        assert_eq!(out.created, vec![dest.join("src")]);
+        // Bytes were reported against a total that includes the moved folder.
+        let last = seen.take();
+        assert_eq!(last.len(), 2);
+        assert!(last[0] > 0);
+        assert_eq!(last[1], 2 * 1024 * 1024);
+        assert!(!src.exists());
+        assert_eq!(fs::read(dest.join("src/big")).unwrap().len(), 2 * 1024 * 1024);
+    }
+
+    #[test]
+    fn cancelled_cross_volume_move_keeps_the_source() {
+        use std::cell::Cell;
+        let d = tempfile::tempdir().unwrap();
+        let dest = d.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+        let src = d.path().join("big");
+        fs::write(&src, vec![7; 2 * 1024 * 1024]).unwrap();
+        let stop = Cell::new(false);
+        let out = transfer_as_if_across_volumes(
+            std::slice::from_ref(&src),
+            &dest,
+            true,
+            |_| Resolve::Keep,
+            |p| {
+                if p.copied > 1024 * 1024 {
+                    stop.set(true);
+                }
+            },
+            || stop.get(),
+        )
+        .unwrap();
+        assert!(out.cancelled);
+        assert!(src.exists());
+        assert!(!dest.join("big").exists());
+    }
+
+    #[test]
     fn transfer_reports_completed_items_before_a_later_failure() {
         let d = tempfile::tempdir().unwrap();
         let src = d.path().join("source");
@@ -850,54 +722,6 @@ mod tests {
         assert!(out.error.is_some());
     }
 
-    #[test]
-    fn rename_rejects_conflicts_and_bad_names() {
-        let d = tempfile::tempdir().unwrap();
-        let a = d.path().join("a");
-        fs::write(&a, "").unwrap();
-        fs::write(d.path().join("b"), "").unwrap();
-        assert!(rename(&a, "b").is_err());
-        assert!(rename(&a, "x/y").is_err());
-        assert_eq!(rename(&a, "c").unwrap(), d.path().join("c"));
-    }
-
-    #[test]
-    fn rename_does_not_treat_symlink_target_as_same_file() {
-        let d = tempfile::tempdir().unwrap();
-        let target = d.path().join("target");
-        let link = d.path().join("link");
-        fs::write(&target, b"original").unwrap();
-        std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert!(rename(&link, "target").is_err());
-        assert_eq!(fs::read(&target).unwrap(), b"original");
-        assert!(link.symlink_metadata().unwrap().is_symlink());
-    }
-
-    #[test]
-    fn read_text_detects_binary_and_truncates_on_char_boundary() {
-        let d = tempfile::tempdir().unwrap();
-        let bin = d.path().join("bin");
-        fs::write(&bin, [0u8, 1, 2]).unwrap();
-        assert!(read_text(&bin, 10).unwrap().is_none());
-
-        let txt = d.path().join("t");
-        fs::write(&txt, "héllo").unwrap(); // é is 2 bytes at offset 1
-        let p = read_text(&txt, 2).unwrap().unwrap();
-        assert_eq!(p.text, "h");
-        assert!(p.truncated);
-    }
-
-    #[test]
-    fn list_dir_marks_dotfiles_hidden() {
-        let d = tempfile::tempdir().unwrap();
-        fs::write(d.path().join(".env"), "").unwrap();
-        fs::create_dir(d.path().join("src")).unwrap();
-        let mut l = list_dir(d.path()).unwrap();
-        l.sort_by(|a, b| a.name.cmp(&b.name));
-        assert!(l[0].hidden && l[0].kind == Kind::File);
-        assert!(!l[1].hidden && l[1].kind == Kind::Dir);
-    }
-
     fn mkfifo(p: &Path) {
         assert_eq!(unsafe { libc::mkfifo(c_path(p).unwrap().as_ptr(), 0o644) }, 0);
     }
@@ -956,15 +780,5 @@ mod tests {
         fs::create_dir(&dest).unwrap();
         let out = transfer(&[src], &dest, false, |_| Resolve::Keep).unwrap();
         assert_eq!(fs::metadata(&out.created[0]).unwrap().modified().unwrap(), old);
-    }
-
-    #[test]
-    fn list_dir_parallel_returns_every_entry() {
-        let d = tempfile::tempdir().unwrap();
-        let n = PARALLEL_MIN * 3 + 7;
-        for i in 0..n {
-            fs::write(d.path().join(i.to_string()), "").unwrap();
-        }
-        assert_eq!(list_dir(d.path()).unwrap().len(), n);
     }
 }

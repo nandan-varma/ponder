@@ -46,7 +46,7 @@ export const FileIcon = memo(function FileIcon({
         onError={() => setFailed(src)}
         loading="lazy" decoding="async" draggable={false}
         // Sized to the image's own aspect so the rounding and shadow hug it, not the square.
-        className="absolute inset-0 m-auto max-h-full max-w-full rounded shadow-[0_0_0_0.5px_var(--color-stroke),0_2px_6px_rgb(0_0_0/0.2)]"
+        className="absolute inset-0 m-auto max-h-full max-w-full rounded shadow-thumb"
         style={{ opacity: loaded ? 1 : 0 }} alt=""
       />}
     </span>

@@ -1,11 +1,11 @@
 import type { GitStatus } from "../lib/api";
 
 const STYLE: Record<GitStatus, { color: string; label: string; title: string }> = {
-  M: { color: "var(--color-git-m)", label: "M", title: "Modified" },
-  A: { color: "var(--color-git-a)", label: "A", title: "Added" },
-  D: { color: "var(--color-git-d)", label: "D", title: "Deleted" },
-  U: { color: "var(--color-git-u)", label: "!", title: "Conflict" },
-  "?": { color: "var(--color-git-q)", label: "U", title: "Untracked" },
+  M: { color: "var(--git-m)", label: "M", title: "Modified" },
+  A: { color: "var(--git-a)", label: "A", title: "Added" },
+  D: { color: "var(--git-d)", label: "D", title: "Deleted" },
+  U: { color: "var(--git-u)", label: "!", title: "Conflict" },
+  "?": { color: "var(--git-q)", label: "U", title: "Untracked" },
 };
 
 /** Files show the status letter; folders show a dot meaning "something inside changed". */

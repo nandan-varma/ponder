@@ -1,8 +1,5 @@
-import { bundledLanguagesInfo } from "shiki/langs";
 import type { HighlighterCore } from "shiki/core";
-
-/** Every grammar shiki ships, by id and alias; each loads as its own lazy chunk. */
-const LANGS = new Map(bundledLanguagesInfo.flatMap((l) => [l.id, ...(l.aliases ?? [])].map((k) => [k, l] as const)));
+import type { BundledLanguageInfo } from "shiki";
 
 /** Extensions and file names shiki doesn't alias itself. */
 const EXTRA: Record<string, string> = {
@@ -10,20 +7,46 @@ const EXTRA: Record<string, string> = {
   gitignore: "ini", gitconfig: "ini", editorconfig: "ini", ".zshrc": "bash", ".bashrc": "bash",
 };
 
-/** Grammar id for an extension or file name (`Dockerfile`, `.env`), if shiki has one. */
-export function langOf(extOrName: string): string | undefined {
-  const key = extOrName.toLowerCase();
-  return LANGS.get(EXTRA[key] ?? key)?.id;
+let langs: Promise<Map<string, BundledLanguageInfo>> | undefined;
+
+/**
+ * Every grammar shiki ships, by id and alias. A preview needs it to name the language and
+ * pick the chunk, but it's half a megabyte of metadata: it loads with the first text preview.
+ */
+function loadLangs() {
+  return (langs ??= import("shiki/langs").then(({ bundledLanguagesInfo }) => {
+    const map = new Map<string, BundledLanguageInfo>();
+    for (const l of bundledLanguagesInfo) {
+      map.set(l.id, l);
+      for (const a of l.aliases ?? []) map.set(a, l);
+    }
+    return map;
+  }));
 }
 
-export const langLabel = (lang: string) => LANGS.get(lang)?.name ?? lang;
+/** Grammar id for an extension or file name (`Dockerfile`, `.env`), if shiki has one. */
+export async function langOf(extOrName: string): Promise<string | undefined> {
+  const key = extOrName.toLowerCase();
+  return (await loadLangs()).get(EXTRA[key] ?? key)?.id;
+}
+
+export async function langLabel(lang: string): Promise<string> {
+  return (await loadLangs()).get(lang)?.name ?? lang;
+}
+
+/** Both lookups the preview bar needs, resolved once per file. */
+export async function codeInfo(extOrName: string): Promise<{ lang?: string; label: string }> {
+  const lang = await langOf(extOrName);
+  return { lang, label: lang ? await langLabel(lang) : "Plain text" };
+}
 
 let highlighter: Promise<HighlighterCore> | undefined;
 
 /** Lazily loads shiki and only the grammar needed; `null` for unknown languages. */
 export async function highlight(code: string, extOrName: string): Promise<string | null> {
-  const lang = langOf(extOrName);
-  if (!lang) return null;
+  const key = extOrName.toLowerCase();
+  const info = (await loadLangs()).get(EXTRA[key] ?? key);
+  if (!info) return null;
   // The JS regex engine avoids shiki's 600 kB WASM.
   highlighter ??= (async () => {
     const [{ createHighlighterCore }, { createJavaScriptRegexEngine }] = await Promise.all([
@@ -37,8 +60,8 @@ export async function highlight(code: string, extOrName: string): Promise<string
     });
   })();
   const h = await highlighter;
-  if (!h.getLoadedLanguages().includes(lang)) await h.loadLanguage(LANGS.get(lang)!.import());
-  const html = h.codeToHtml(code, { lang, themes: { light: "github-light", dark: "github-dark" }, defaultColor: "light" });
+  if (!h.getLoadedLanguages().includes(info.id)) await h.loadLanguage(info.import());
+  const html = h.codeToHtml(code, { lang: info.id, themes: { light: "github-light", dark: "github-dark" }, defaultColor: "light" });
   // One block-level `.line` per source line (CSS numbers them), so drop the newlines between them.
   return html.replace(/\n(?=<span class="line")/g, "");
 }

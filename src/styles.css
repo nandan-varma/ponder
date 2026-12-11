@@ -1,10 +1,25 @@
 @import "tailwindcss";
 
 /*
- * Glass design system. The window itself is transparent and WindowServer blurs
- * the desktop behind it; every surface is a translucent tint of one neutral
- * base so the layers read as stacked glass rather than flat panels.
+ * Ponder's design tokens.
+ *
+ * Components use semantic utilities only (bg-card, text-muted, border-stroke,
+ * shadow-popover…). Those map to runtime variables through the @theme inline block
+ * below; the concrete values live in exactly two places: :root (dark, the default) and
+ * the prefers-color-scheme: light override. The theme follows the window's native
+ * appearance (setTheme), so there is no class or data attribute to toggle.
+ *
+ * Surfaces   chrome | content | card | popover | hover | raised | selected | scrim
+ * Text       fg | muted | faint | dim (dimming without opacity) | on-accent
+ * Lines      stroke | stroke-strong
+ * Accent     accent (text) | accent-fill (washes) | accent-soft | accent-strong (buttons)
+ * Also       danger | focus | menu-ink | scrollbar | scrollbar-hover
+ * Elevation  shadow-raised | shadow-card | shadow-popover | shadow-thumb | shadow-media
+ *            inset-shadow-glint
+ * User-tunable (written by useAppearance): --hue, --sat, --accent-hue, --tint,
+ *            --ui-scale, --row-h. Finder tag colors stay plain --color-tag-N vars.
  */
+
 @theme {
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
@@ -24,39 +39,54 @@
   --text-2xl: calc(24px * var(--ui-scale, 1));
   --text-5xl: calc(48px * var(--ui-scale, 1));
 
-  --color-base: hsl(var(--hue) var(--sat) var(--base-l));
-  --color-fg: hsl(var(--hue) var(--sat) var(--fg-l));
-  --color-muted: color-mix(in srgb, var(--color-fg) 66%, transparent);
-  /* Lowest-emphasis text; tuned to stay ≥4.5:1 on cards and their hover/raised overlays in both themes. */
-  --color-faint: color-mix(in srgb, var(--color-fg) 55%, transparent);
-  --color-stroke: color-mix(in srgb, var(--color-fg) 8%, transparent);
-  --color-hover: color-mix(in srgb, var(--color-fg) 6%, transparent);
-  --color-raised: color-mix(in srgb, var(--color-fg) 9%, transparent);
-  --color-accent: hsl(var(--accent-hue) 92% 62%);
-  --color-accent-soft: color-mix(in srgb, var(--color-accent) 22%, transparent);
-  /* Filled accent surfaces carrying white text; dark enough for ≥4.5:1 in both themes. */
-  --color-accent-strong: hsl(var(--accent-hue) 92% 42%);
-  --color-on-accent: #fff;
-  --color-danger: var(--color-git-d);
-
-  /* Surfaces, from most to least see-through. */
-  --color-chrome: hsl(var(--hue) var(--sat) var(--base-l) / calc(0.55 * var(--tint)));
-  --color-card: hsl(var(--hue) var(--sat) var(--card-l) / min(1, calc(0.86 * var(--tint))));
-  --color-popover: hsl(var(--hue) var(--sat) var(--card-l) / min(1, calc(0.92 * var(--tint))));
-
-  --color-git-m: #e5b567;
-  --color-git-a: #7fd88f;
-  --color-git-d: #ff7b72;
-  --color-git-u: #d2a8ff;
-  --color-git-q: #8b949e;
-
-  /* Floating layers (popovers, toasts, drag ghost) and the content card. */
-  --shadow-float: 0 16px 40px -12px rgb(0 0 0 / 0.5);
-  --shadow-card: 0 8px 30px -12px rgb(0 0 0 / 0.5);
-
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Utilities resolve to the runtime variables; none of these hold a value itself. */
+@theme inline {
+  --color-chrome: var(--surface-chrome);
+  --color-content: var(--surface-content);
+  --color-card: var(--surface-card);
+  --color-popover: var(--surface-popover);
+  --color-hover: var(--surface-hover);
+  --color-raised: var(--surface-raised);
+  --color-selected: var(--surface-selected);
+  --color-scrim: var(--scrim);
+
+  --color-fg: var(--fg);
+  --color-muted: var(--fg-muted);
+  --color-faint: var(--fg-faint);
+  --color-fg-dim: var(--fg-dim);
+  --color-on-accent: var(--on-accent);
+
+  --color-stroke: var(--stroke);
+  --color-stroke-strong: var(--stroke-strong);
+
+  --color-accent: var(--accent);
+  --color-accent-fill: var(--accent-fill);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-strong: var(--accent-strong);
+  --color-danger: var(--danger);
+  --color-focus: var(--focus);
+  --color-menu-ink: var(--menu-ink);
+  --color-scrollbar: var(--scrollbar);
+  --color-scrollbar-hover: var(--scrollbar-hover);
+
+  --color-git-m: var(--git-m);
+  --color-git-a: var(--git-a);
+  --color-git-d: var(--git-d);
+  --color-git-u: var(--git-u);
+  --color-git-q: var(--git-q);
+
+  --shadow-raised: var(--elev-raised);
+  --shadow-card: var(--elev-card);
+  --shadow-popover: var(--elev-popover);
+  --shadow-thumb: var(--elev-thumb);
+  --shadow-media: var(--elev-media);
+  --inset-shadow-glint: var(--glint);
+}
+
+/* Dark: the default. Values are the palette Ponder has always shipped. */
 :root {
   color-scheme: dark;
   --hue: 240;
@@ -65,8 +95,50 @@
   /* Accent hue, set from Settings. */
   --accent-hue: 211;
   --sat: 4%;
-  --base-l: 8%;
-  /* Finder label colors by index (see `Tag.color`): macOS system colors, dark appearance; light below.
+  --fg-l: 93%;
+  --surface-l: 8%;
+  --card-l: 11%;
+
+  --fg: hsl(var(--hue) var(--sat) var(--fg-l));
+  --fg-muted: color-mix(in srgb, var(--fg) 66%, transparent);
+  /* Lowest-emphasis text; ≥4.5:1 on cards and their hover/raised overlays in both themes. */
+  --fg-faint: color-mix(in srgb, var(--fg) 55%, transparent);
+  /* Stands in for opacity dimming (cut items, hidden names) without dropping contrast. */
+  --fg-dim: color-mix(in srgb, var(--fg) 62%, transparent);
+  --on-accent: #fff;
+
+  --stroke: color-mix(in srgb, var(--fg) 8%, transparent);
+  --stroke-strong: color-mix(in srgb, var(--fg) 16%, transparent);
+
+  /* Surfaces, from most to least see-through. */
+  --surface-chrome: hsl(var(--hue) var(--sat) var(--surface-l) / calc(0.55 * var(--tint)));
+  --surface-content: transparent;
+  --surface-card: hsl(var(--hue) var(--sat) var(--card-l) / min(1, calc(0.86 * var(--tint))));
+  --surface-popover: hsl(var(--hue) var(--sat) var(--card-l) / min(1, calc(0.92 * var(--tint))));
+  --surface-hover: color-mix(in srgb, var(--fg) 6%, transparent);
+  --surface-raised: color-mix(in srgb, var(--fg) 9%, transparent);
+  --surface-selected: color-mix(in srgb, var(--accent-fill) 16%, transparent);
+  --scrim: rgb(0 0 0 / 0.2);
+
+  --accent: hsl(var(--accent-hue) 92% 62%);
+  --accent-fill: hsl(var(--accent-hue) 92% 62%);
+  --accent-soft: color-mix(in srgb, var(--accent-fill) 22%, transparent);
+  /* Filled accent surfaces carrying white text; dark enough for ≥4.5:1 in both themes. */
+  --accent-strong: hsl(var(--accent-hue) 92% 42%);
+  --focus: var(--accent);
+  --danger: #ff7b72;
+  --menu-ink: rgb(255 255 255 / 0.85);
+
+  --scrollbar: color-mix(in srgb, var(--fg) 16%, transparent);
+  --scrollbar-hover: color-mix(in srgb, var(--fg) 30%, transparent);
+
+  --git-m: #e5b567;
+  --git-a: #7fd88f;
+  --git-d: #ff7b72;
+  --git-u: #d2a8ff;
+  --git-q: #8b949e;
+
+  /* Finder label colors by index (see `Tag.color`): macOS system colors, dark appearance.
      Plain variables, not @theme: they're only used from inline styles, which Tailwind can't see. */
   --color-tag-1: #98989d;
   --color-tag-2: #30d158;
@@ -75,25 +147,78 @@
   --color-tag-5: #ffd60a;
   --color-tag-6: #ff453a;
   --color-tag-7: #ff9f0a;
-  --card-l: 11%;
-  --fg-l: 93%;
+
+  /* Elevation: one shadow per meaning. */
+  --glint: inset 0 1px rgb(255 255 255 / 0.11);
+  --elev-raised: 0 1px 2px rgb(0 0 0 / 0.24), 0 8px 20px -8px rgb(0 0 0 / 0.55);
+  --elev-card: 0 8px 30px -12px rgb(0 0 0 / 0.5);
+  --elev-popover: 0 16px 40px -12px rgb(0 0 0 / 0.5);
+  --elev-thumb: 0 0 0 0.5px var(--stroke), 0 2px 6px rgb(0 0 0 / 0.2);
+  --elev-media: 0 0 0 0.5px var(--stroke), 0 8px 24px -6px rgb(0 0 0 / 0.4);
+
+  /* xterm reads these: a transparent background and the ANSI palette. */
+  --terminal-bg: #00000000;
+  --ansi-black: #2f3338;
+  --ansi-red: #ff7b72;
+  --ansi-green: #7fd88f;
+  --ansi-yellow: #e5b567;
+  --ansi-blue: #79c0ff;
+  --ansi-magenta: #d2a8ff;
+  --ansi-cyan: #56d4dd;
+  --ansi-white: #d8dee9;
+  --ansi-bright-black: #6b7280;
+  --ansi-bright-red: #ffa198;
+  --ansi-bright-green: #a5e7b5;
+  --ansi-bright-yellow: #f0d08a;
+  --ansi-bright-blue: #a5d6ff;
+  --ansi-bright-magenta: #e2c5ff;
+  --ansi-bright-cyan: #8ce8ef;
+  --ansi-bright-white: #f5f7fa;
 }
 
+/* Light: the same tokens over near-white glass. Raised surfaces lift with white, not ink. */
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --base-l: 96%;
-    --card-l: 99%;
-    --fg-l: 14%;
-    --color-accent: hsl(var(--accent-hue) 92% 42%);
-    --color-muted: color-mix(in srgb, var(--color-fg) 78%, transparent);
-    --color-faint: color-mix(in srgb, var(--color-fg) 66%, transparent);
+    --fg-l: 13%;
+    --surface-l: 98%;
+    --card-l: 99.4%;
+
+    --fg-muted: color-mix(in srgb, var(--fg) 72%, transparent);
+    /* 67%/70% rather than the usual 66%/62%: over 88% white glass on a dark wallpaper
+       the composite is ~#dcdcdc, where 66% only just reaches 4.5:1. */
+    --fg-faint: color-mix(in srgb, var(--fg) 67%, transparent);
+    --fg-dim: color-mix(in srgb, var(--fg) 70%, transparent);
+
+    --stroke: rgb(15 20 32 / 0.1);
+    --stroke-strong: rgb(15 20 32 / 0.22);
+
+    --surface-chrome: hsl(var(--hue) calc(var(--sat) * 0.8) var(--surface-l) / min(1, calc(0.88 * var(--tint))));
+    --surface-content: hsl(var(--hue) calc(var(--sat) * 0.8) 99% / min(1, calc(0.9 * var(--tint))));
+    --surface-card: hsl(var(--hue) calc(var(--sat) * 0.8) var(--card-l) / min(1, calc(0.92 * var(--tint))));
+    --surface-popover: hsl(var(--hue) calc(var(--sat) * 0.8) 99.6% / min(1, calc(0.96 * var(--tint))));
+    --surface-hover: rgb(16 24 40 / 0.055);
+    --surface-raised: rgb(255 255 255 / 0.78);
+    --surface-selected: color-mix(in srgb, var(--accent-fill) 16%, transparent);
+    --scrim: rgb(16 24 40 / 0.22);
+
+    --accent: hsl(var(--accent-hue) 96% 38%);
+    --accent-fill: hsl(var(--accent-hue) 100% 50%);
+    --accent-soft: color-mix(in srgb, var(--accent-fill) 16%, transparent);
+    --accent-strong: hsl(var(--accent-hue) 92% 44%);
+    --danger: #cf222e;
+    --menu-ink: rgb(0 0 0 / 0.8);
+
+    --scrollbar: rgb(15 20 32 / 0.22);
+    --scrollbar-hover: rgb(15 20 32 / 0.35);
+
     /* Darker than GitHub's light palette so 10px badges stay ≥4.5:1, hover included. */
-    --color-git-m: #8a6100;
-    --color-git-a: #167531;
-    --color-git-d: #cf222e;
-    --color-git-u: #8250df;
-    --color-git-q: #5c636b;
+    --git-m: #8a6100;
+    --git-a: #167531;
+    --git-d: #cf222e;
+    --git-u: #8250df;
+    --git-q: #5c636b;
+
     --color-tag-1: #8e8e93;
     --color-tag-2: #34c759;
     --color-tag-3: #af52de;
@@ -101,6 +226,30 @@
     --color-tag-5: #ffcc00;
     --color-tag-6: #ff3b30;
     --color-tag-7: #ff9500;
+
+    --glint: inset 0 1px rgb(255 255 255 / 0.65);
+    --elev-raised: 0 1px 2px rgb(16 24 40 / 0.08), 0 2px 8px -4px rgb(16 24 40 / 0.12);
+    --elev-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 8px 28px -14px rgb(16 24 40 / 0.18);
+    --elev-popover: 0 2px 6px rgb(16 24 40 / 0.06), 0 18px 44px -16px rgb(16 24 40 / 0.24);
+    --elev-thumb: 0 0 0 0.5px rgb(15 20 32 / 0.1), 0 1px 2px rgb(16 24 40 / 0.14);
+    --elev-media: 0 0 0 0.5px rgb(15 20 32 / 0.1), 0 8px 24px -8px rgb(16 24 40 / 0.22);
+
+    --ansi-black: #24292f;
+    --ansi-red: #cf222e;
+    --ansi-green: #116329;
+    --ansi-yellow: #8a6100;
+    --ansi-blue: #0550ae;
+    --ansi-magenta: #8250df;
+    --ansi-cyan: #0f6f74;
+    --ansi-white: #6e7781;
+    --ansi-bright-black: #57606a;
+    --ansi-bright-red: #a40e26;
+    --ansi-bright-green: #1a7f37;
+    --ansi-bright-yellow: #9a6700;
+    --ansi-bright-blue: #0969da;
+    --ansi-bright-magenta: #a475f9;
+    --ansi-bright-cyan: #1b7c83;
+    --ansi-bright-white: #24292f;
   }
 }
 
@@ -113,7 +262,7 @@ body,
   overflow: hidden;
   overscroll-behavior: none;
   background: transparent;
-  color: var(--color-fg);
+  color: var(--fg);
   font: calc(13px * var(--ui-scale, 1))/1.4 var(--font-sans);
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -126,7 +275,7 @@ body,
 }
 
 :focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--color-accent) 70%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--focus) 70%, transparent);
   outline-offset: -2px;
 }
 
@@ -135,13 +284,13 @@ body,
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-fg) 16%, transparent);
+  background: var(--scrollbar);
   border: 3px solid transparent;
   background-clip: content-box;
   border-radius: 10px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--color-fg) 30%, transparent);
+  background-color: var(--scrollbar-hover);
 }
 ::-webkit-scrollbar-corner {
   background: transparent;
@@ -149,7 +298,7 @@ body,
 
 /* An unfocused window mutes the accent, like native selection does. */
 .window-blurred {
-  --color-accent-soft: var(--color-raised);
+  --accent-soft: var(--surface-raised);
 }
 
 .shiki,
@@ -189,61 +338,43 @@ body,
   }
 }
 
-/* A small vocabulary of raised glass states. Keep the chrome and content tint
-   transparent; depth comes from edges and light instead of opaque fills. */
-:root {
-  --glass-edge: rgb(255 255 255 / 10%);
-  --glass-glint: rgb(255 255 255 / 11%);
-  --glass-shadow: rgb(0 0 0 / 24%);
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    --glass-edge: rgb(255 255 255 / 65%);
-    --glass-glint: rgb(255 255 255 / 80%);
-    --glass-shadow: rgb(31 37 50 / 13%);
-  }
-}
-
+/* Glass states, composed from the same tokens in both themes: a tint, a thin stroke and
+   one line of light. Dividers are plain strokes; depth belongs to elevation utilities. */
 .glass-tab-active {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--color-fg) 12%, transparent), color-mix(in srgb, var(--color-fg) 6%, transparent));
-  box-shadow: inset 0 1px var(--glass-glint), 0 1px 0 var(--glass-edge), 0 5px 14px -7px var(--glass-shadow);
-  border: 1px solid var(--glass-edge);
+  background: var(--surface-raised);
+  border: 1px solid var(--stroke);
+  box-shadow: var(--glint), var(--elev-raised);
 }
 
 .glass-sidebar-active {
-  background: linear-gradient(110deg, color-mix(in srgb, var(--color-accent) 13%, transparent), color-mix(in srgb, var(--color-fg) 7%, transparent) 75%);
-  border: 1px solid var(--glass-edge);
-  box-shadow: inset 0 1px var(--glass-glint), 0 4px 12px -8px var(--glass-shadow);
+  background: var(--surface-selected);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow: var(--glint);
 }
 
 .glass-file-selected {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 21%, transparent), color-mix(in srgb, var(--color-accent) 12%, transparent));
-  box-shadow: inset 0 1px color-mix(in srgb, var(--color-accent) 25%, transparent), 0 2px 8px -6px var(--glass-shadow);
-  border: 1px solid color-mix(in srgb, var(--color-accent) 28%, transparent);
+  background: var(--surface-selected);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  box-shadow: var(--glint);
 }
 
 .glass-divider-bottom {
-  border-bottom: 1px solid var(--color-stroke);
-  box-shadow: 0 1px 0 var(--glass-edge);
+  border-bottom: 1px solid var(--stroke);
 }
 
 .glass-divider-top {
-  border-top: 1px solid var(--color-stroke);
-  box-shadow: inset 0 1px 0 var(--glass-edge);
+  border-top: 1px solid var(--stroke);
 }
 
 .glass-divider-left {
-  border-left: 1px solid var(--color-stroke);
-  box-shadow: inset 1px 0 0 var(--glass-edge);
+  border-left: 1px solid var(--stroke);
 }
 
 .glass-divider-right {
-  border-right: 1px solid var(--color-stroke);
-  box-shadow: inset -1px 0 0 var(--glass-edge);
+  border-right: 1px solid var(--stroke);
 }
 
 .glass-control-active {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--color-fg) 12%, transparent), color-mix(in srgb, var(--color-fg) 7%, transparent));
-  box-shadow: inset 0 1px var(--glass-glint), 0 2px 6px -4px var(--glass-shadow);
+  background: var(--surface-raised);
+  box-shadow: var(--glint), var(--elev-raised);
 }

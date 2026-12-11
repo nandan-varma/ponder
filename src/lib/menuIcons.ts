@@ -3,7 +3,15 @@ import { log } from "./log";
 /** muda draws menu icons 18pt tall; 2× for Retina. */
 const PX = 36;
 
-const dark = () => matchMedia("(prefers-color-scheme: dark)").matches;
+/** A tag's color as CSS and the ink used for a colorless tag's ring, both from the theme. */
+function palette(color: number) {
+  const style = getComputedStyle(document.documentElement);
+  const css = color ? style.getPropertyValue(`--color-tag-${color}`).trim() : "";
+  return { css, ink: style.getPropertyValue("--menu-ink").trim() };
+}
+
+const dots = new Map<string, Promise<Uint8Array | undefined>>();
+const drawn = new Map<string, Uint8Array>();
 
 /**
  * A tag's color dot for menus, like Finder's: filled in the label color, a ring when
@@ -13,19 +21,25 @@ const dark = () => matchMedia("(prefers-color-scheme: dark)").matches;
  * opts whatever lands on a menu back in.
  */
 export function tagGlyph(color: number, on: boolean): Promise<Uint8Array | undefined> {
-  const css = color ? getComputedStyle(document.documentElement).getPropertyValue(`--color-tag-${color}`).trim() : "";
-  const ink = dark() ? "rgb(255 255 255 / 0.85)" : "rgb(0 0 0 / 0.8)";
+  const { css, ink } = palette(color);
   const key = `${css || ink}:${on}`;
   let png = dots.get(key);
   if (!png) {
     const fill = css || "none";
     const check = on ? `<path d="M11 18.5l4.5 4.5 9-10" fill="none" stroke="${css ? "white" : ink}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>` : "";
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${PX}" height="${PX}" viewBox="0 0 36 36"><circle cx="18" cy="18" r="${css ? 11 : 10}" fill="${fill}" stroke="${css ? "none" : ink}" stroke-width="2.5"/>${check}</svg>`;
-    dots.set(key, (png = rasterize(svg)));
+    png = rasterize(svg);
+    dots.set(key, png);
+    void png.then((bytes) => bytes && drawn.set(key, bytes));
   }
   return png;
 }
-const dots = new Map<string, Promise<Uint8Array | undefined>>();
+
+/** The dot if it has already been drawn: menus that must open at once use this and fall back to text. */
+export function tagGlyphNow(color: number, on: boolean): Uint8Array | undefined {
+  const { css, ink } = palette(color);
+  return drawn.get(`${css || ink}:${on}`);
+}
 
 async function rasterize(svg: string): Promise<Uint8Array | undefined> {
   try {

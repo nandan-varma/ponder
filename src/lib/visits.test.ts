@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boost, rankHits, rankRecents, recordVisit, type Visit } from "./visits";
+import { boost, forgetVisit, rankHits, rankRecents, recordVisit, stableRecents, type Visit } from "./visits";
 
 const HOUR = 3_600_000;
 const now = 1_000 * HOUR;
@@ -55,5 +55,35 @@ describe("visits", () => {
     for (let i = 0; i < 4; i++) v = recordVisit(v, "/often.pdf", now, true);
     const ranked = rankHits([{ path: "/best.pdf", score: 100 }, { path: "/often.pdf", score: 90 }], v, now);
     expect(ranked.map((h) => h.path)).toEqual(["/often.pdf", "/best.pdf"]);
+  });
+});
+
+describe("forgetVisit", () => {
+  it("drops one folder and its whole record", () => {
+    const v = recordVisit(recordVisit({}, "/a", now), "/b", now);
+    const next = forgetVisit(v, "/a");
+    expect(next["/a"]).toBeUndefined();
+    expect(next["/b"]).toBeDefined();
+    expect(Object.keys(v)).toEqual(["/a", "/b"]);
+  });
+
+  it("returns the same log when the path was never visited", () => {
+    const v = recordVisit({}, "/a", now);
+    expect(forgetVisit(v, "/nope")).toBe(v);
+  });
+});
+
+describe("stableRecents", () => {
+  it("keeps the launch order as visits change", () => {
+    expect(stableRecents(["/a", "/b", "/c"], ["/c", "/b", "/a"], 5)).toEqual(["/a", "/b", "/c"]);
+  });
+
+  it("drops folders that are no longer eligible", () => {
+    expect(stableRecents(["/a", "/b", "/c"], ["/a", "/c"], 5)).toEqual(["/a", "/c"]);
+  });
+
+  it("appends new arrivals, making room from the end", () => {
+    expect(stableRecents(["/a", "/b", "/c"], ["/new", "/a", "/b", "/c"], 3)).toEqual(["/a", "/b", "/new"]);
+    expect(stableRecents(["/a"], ["/a", "/new"], 5)).toEqual(["/a", "/new"]);
   });
 });

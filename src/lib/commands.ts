@@ -4,12 +4,14 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, isApp, isDir, type Entry } from "./api";
 import { useBatchRename } from "./batchRename";
+import { refocusList } from "./focus";
 import { repoRelative } from "./git";
 import { reload, useListing } from "./listing";
 import { ARCHIVE, defaultAsc, type SortKey } from "./format";
 import { basename, dirname, trashDir } from "./path";
 import { isVirtual, useStore } from "./store";
 import { attempt, toast } from "./toast";
+import { trashPaths } from "./trash";
 import { transfer } from "./transfer";
 import { canRedo, canUndo, record, step } from "./undo";
 import { checkForUpdates } from "./update";
@@ -73,7 +75,9 @@ async function paste(move: boolean) {
   }
   await reload();
   // Navigated away meanwhile: don't select paths that aren't listed.
-  if (cwd() === dest) st().select(done.created);
+  if (cwd() !== dest) return;
+  st().select(done.created);
+  refocusList();
 }
 
 async function create(kind: "dir" | "file") {
@@ -90,33 +94,14 @@ async function create(kind: "dir" | "file") {
 export async function trashSelection() {
   const paths = selected();
   if (!paths.length) return;
-  const what = paths.length === 1 ? `“${basename(paths[0]!)}”` : `${paths.length} items`;
-  if (st().confirmTrash && !(await api.confirm(`Move ${what} to the Trash?`, "You can undo this with ⌘Z.", "Move to Trash"))) return;
   const last = useListing.getState().entries.findIndex((e) => e.path === paths.at(-1));
-  const trashed = await attempt(() => api.trash(paths));
-  if (!trashed) return;
-  const n = trashed.items.length;
-  const moved = n === 1 ? `“${basename(trashed.items[0]![0])}”` : `${n} items`;
-  // Items that made it are remembered and journaled even when a later one failed.
-  rememberOrigins(trashed.items.map(([original, inTrash]) => [inTrash, original]));
-  record(`Trash of ${moved}`, { t: "trash", pairs: trashed.items });
-  if (trashed.error) toast(trashed.error, "error");
-  else toast(`Moved ${moved} to Trash`);
-  // Tag views aren't watched, so refresh here before choosing the next cursor.
-  await reload();
+  // The same journaled trash as a drop on the Trash, so undo and Put Back work either way.
+  if (!(await trashPaths(paths))) return;
   const rest = useListing.getState().entries.filter((e) => !paths.includes(e.path));
   // Keep the cursor in place, like Finder.
   const next = rest[Math.min(last, rest.length - 1)];
   st().select(next ? [next.path] : []);
-}
-
-/** Keeps where trashed items came from so Put Back can return them, newest 500. */
-function rememberOrigins(pairs: [inTrash: string, original: string][]) {
-  const origins = { ...st().trashOrigins };
-  // A path trashed again goes to the newest end, so the cap drops the oldest origin instead.
-  for (const [p] of pairs) if (p) delete origins[p];
-  const merged = { ...origins, ...Object.fromEntries(pairs.filter(([t]) => t)) };
-  st().set({ trashOrigins: Object.fromEntries(Object.entries(merged).slice(-500)) });
+  refocusList();
 }
 
 const inTrash = () => cwd() === trashDir(st().home);
@@ -295,6 +280,7 @@ export const commands: Command[] = [
       if (!done) return;
       await reload();
       if (cwd() === dest) st().select(done.created);
+      refocusList();
     },
   },
   {
@@ -308,6 +294,7 @@ export const commands: Command[] = [
       if (!path) return;
       await reload();
       if (cwd() === dest) st().select([path]);
+      refocusList();
       toast(`Created “${basename(path)}”`);
     },
   },
@@ -323,6 +310,7 @@ export const commands: Command[] = [
       if (!path) return;
       await reload();
       if (cwd() === dirname(path)) st().select([path]);
+      refocusList();
       toast(`Extracted to “${basename(path)}”`);
     },
   },

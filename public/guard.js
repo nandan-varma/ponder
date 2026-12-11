@@ -17,12 +17,11 @@
     shown = true;
     const report = text(error ?? last ?? "The interface stopped rendering.") + (detail ?? "");
     log(`fatal: ${report}`);
-    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-    const fg = dark ? "#ececee" : "#1f2024";
+    // Colors come from the theme tokens; Canvas/CanvasText stand in if the stylesheet never loaded.
     const root = document.getElementById("root") ?? document.body;
     root.innerHTML = "";
     root.style.cssText = `position:fixed;inset:0;display:flex;flex-direction:column;gap:16px;padding:32px;
-      font:13px/1.4 system-ui;color:${fg};background:${dark ? "rgb(20 20 22 / .92)" : "rgb(250 250 251 / .92)"};user-select:text;-webkit-user-select:text`;
+      font:13px/1.4 system-ui;color:var(--fg, CanvasText);background:var(--surface-popover, Canvas);user-select:text;-webkit-user-select:text`;
     const el = (tag, css, content) => {
       const n = document.createElement(tag);
       n.style.cssText = css;
@@ -31,15 +30,15 @@
       return n;
     };
     el("div", "font-size:20px;font-weight:600", "Ponder crashed");
-    el("div", "opacity:.7", "Your tabs and settings are saved. Reload to continue; the error is also in the log.");
+    el("div", "color:var(--fg-muted, GrayText)", "Your tabs and settings are saved. Reload to continue; the error is also in the log.");
     el("pre", `flex:1;min-height:0;overflow:auto;margin:0;padding:16px;border-radius:12px;white-space:pre-wrap;
-      font:11px/1.5 ui-monospace,monospace;color:${dark ? "#ff7b72" : "#cf222e"};background:${dark ? "#ffffff0d" : "#0000000a"}`, report);
+      font:11px/1.5 ui-monospace,monospace;color:var(--danger, LinkText);background:var(--surface-hover, transparent)`, report);
     const row = el("div", "display:flex;gap:8px");
     const button = (label, onclick) => {
       const b = document.createElement("button");
       b.textContent = label;
       b.onclick = onclick;
-      b.style.cssText = `padding:4px 12px;border-radius:6px;border:1px solid ${dark ? "#ffffff24" : "#00000024"};background:none;color:inherit;font:inherit`;
+      b.style.cssText = `padding:4px 12px;border-radius:6px;border:1px solid var(--stroke-strong, ThreeDShadow);background:none;color:inherit;font:inherit`;
       row.append(b);
     };
     button("Reload", () => location.reload());

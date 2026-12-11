@@ -45,20 +45,27 @@ export function itemMouseDown(e: MouseEvent, entry: Entry) {
     cleanup();
     if (dragging) return;
     if (selected && !wasOnlySelection) select([entry.path]);
-    if (wasOnlySelection && onName && !renaming) {
-      const timer = setTimeout(() => {
-        const s = useStore.getState();
-        if (s.selection.length === 1 && s.selection[0] === entry.path) set({ renaming: entry.path });
-      }, 600);
-      window.addEventListener("mousedown", () => clearTimeout(timer), { once: true });
-    }
+    if (wasOnlySelection && onName && !renaming) startRenameTimer(entry.path, set);
   };
   const cleanup = () => {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mouseup", up);
+    window.removeEventListener("blur", cleanup);
   };
   window.addEventListener("mousemove", move);
   window.addEventListener("mouseup", up);
+  window.addEventListener("blur", cleanup);
+}
+
+/** One pending click-to-rename at a time; pressing anywhere else cancels it. */
+let renameTimer = 0;
+function startRenameTimer(path: string, set: (patch: { renaming: string }) => void) {
+  clearTimeout(renameTimer);
+  renameTimer = window.setTimeout(() => {
+    const s = useStore.getState();
+    if (s.selection.length === 1 && s.selection[0] === path) set({ renaming: path });
+  }, 600);
+  window.addEventListener("mousedown", () => clearTimeout(renameTimer), { once: true });
 }
 
 export function itemContextMenu(e: MouseEvent, entry: Entry) {
@@ -79,12 +86,32 @@ export function backgroundContextMenu(e: MouseEvent) {
   void showContextMenu(false);
 }
 
-/** Calls `move` for each mousemove until the button is released (resize handles). */
+/**
+ * Calls `move` with the latest mousemove of each animation frame until the button is released
+ * (resize handles). Store updates therefore happen at most once per frame, not per event.
+ */
 export function trackMouse(move: (e: globalThis.MouseEvent) => void) {
-  const up = () => {
-    window.removeEventListener("mousemove", move);
-    window.removeEventListener("mouseup", up);
+  let frame = 0;
+  let pending: globalThis.MouseEvent | null = null;
+  const flush = () => {
+    frame = 0;
+    const e = pending;
+    pending = null;
+    if (e) move(e);
   };
-  window.addEventListener("mousemove", move);
-  window.addEventListener("mouseup", up);
+  const onMove = (e: globalThis.MouseEvent) => {
+    pending = e;
+    if (!frame) frame = requestAnimationFrame(flush);
+  };
+  const stop = () => {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    pending = null;
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", stop);
+    window.removeEventListener("blur", stop);
+  };
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", stop);
+  window.addEventListener("blur", stop);
 }

@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import type { Entry, PanelKey } from "./api";
 import { commands, quickLook, runFromMenu, runFromKey, type Command } from "./commands";
+import { dragActive } from "./dnd";
 import { matches } from "./keys";
 import { useListing } from "./listing";
 import { isSettings, useStore } from "./store";
@@ -93,7 +94,8 @@ export function useKeyboard() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
-      if (e.isComposing || s.renaming || isEditable(e.target) || modalOpen()) return;
+      // A file drag owns the keyboard (Esc is handled, and cancelled, by the drag itself).
+      if (dragActive() || e.isComposing || isEditable(e.target) || modalOpen()) return;
 
       const cmd = commands.find((c) => [c.shortcut, ...(c.alt ?? [])].some((k) => k && matches(e, k)));
       // Space and Enter belong to a focused button or link, not to the file list.
@@ -118,7 +120,9 @@ export function useKeyboard() {
         e.preventDefault();
         return nav[e.key]!();
       }
-      if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      // Type-to-select would steal keystrokes from a rename in progress (its field keeps focus,
+      // but a click on the row leaves the field mounted and unfocused for a moment).
+      if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey && !s.renaming) {
         e.preventDefault();
         typeSelect(e.key);
       }

@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { highlight, langOf } from "./highlight";
 
 describe("highlight", () => {
-  it("maps extensions and names to bundled grammars", () => {
-    expect(langOf("ts")).toBe("typescript");
-    expect(langOf("Dockerfile")).toBe("docker");
-    expect(langOf("xyz")).toBeUndefined();
+  it("maps extensions and names to bundled grammars", async () => {
+    expect(await langOf("ts")).toBe("typescript");
+    expect(await langOf("Dockerfile")).toBe("docker");
+    expect(await langOf("xyz")).toBeUndefined();
   });
 
   it("highlights with the JS regex engine and skips unknown languages", async () => {

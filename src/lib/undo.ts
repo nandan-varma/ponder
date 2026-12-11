@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api, type Transferred } from "./api";
+import { refocusList } from "./focus";
 import { reload, useListing } from "./listing";
 import { basename, dirname } from "./path";
 import { useStore } from "./store";
@@ -133,6 +134,7 @@ async function stepOnce(undo: boolean) {
   if (failure) {
     toast(`Couldn't ${undo ? "undo" : "redo"} ${op.label}: ${String(failure)}`, "error");
     await reload();
+    refocusList();
     return;
   }
   toast(`${undo ? "Undid" : "Redid"} ${op.label}`);
@@ -140,4 +142,5 @@ async function stepOnce(undo: boolean) {
   const cwd = useListing.getState().path;
   const here = produced.filter((p) => dirname(p) === cwd);
   if (here.length) useStore.getState().select(here);
+  refocusList();
 }

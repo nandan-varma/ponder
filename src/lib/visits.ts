@@ -49,6 +49,26 @@ export function rankRecents(visits: Visits, exclude: Set<string>, limit: number,
     .map(([p]) => p);
 }
 
+/** Drops a folder from the log (it no longer exists). */
+export function forgetVisit(visits: Visits, path: string): Visits {
+  if (!(path in visits)) return visits;
+  const { [path]: _gone, ...rest } = visits;
+  return rest;
+}
+
+/**
+ * A Recent list frozen at launch: the folders keep the order they had, ones that are
+ * no longer eligible drop out, and folders visited since append at the end. A new arrival
+ * makes room by dropping the last frozen entry, so navigating never reshuffles the section.
+ */
+export function stableRecents(frozen: string[], ranked: string[], limit: number) {
+  const eligible = new Set(ranked);
+  const kept = frozen.filter((p) => eligible.has(p));
+  const seen = new Set(frozen);
+  const added = ranked.filter((p) => !seen.has(p)).slice(0, limit);
+  return [...kept.slice(0, Math.max(0, limit - added.length)), ...added];
+}
+
 /** Search boost up to ~40 points: grows with log(count), halves every week since the last visit. */
 export function boost(v: Visit | undefined, now: number): number {
   if (!v) return 0;

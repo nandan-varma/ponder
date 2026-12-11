@@ -1,37 +1,50 @@
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, horizontalListSortingStrategy, SortableContext, useSortable } from "@dnd-kit/sortable";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { isDir, type Entry, type GitStatus } from "../lib/api";
-import { clampWidth, COLUMN_IDS, COLUMNS, columnWidth, fitWidth, gridTemplate, toggleColumn, type ColumnId } from "../lib/columns";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { isApp, isDir, type Entry, type GitStatus } from "../lib/api";
+import { clampWidth, COLUMN_IDS, COLUMNS, columnWidth, fitWidth, NAME_MIN, toggleColumn, type ColumnId } from "../lib/columns";
 import { defaultAsc, formatAge, formatDate, formatSize, kindLabel, type SortKey } from "../lib/format";
 import { useListing } from "../lib/listing";
 import { popupMenu } from "../lib/menu";
 import { extname } from "../lib/path";
 import { backgroundContextMenu, backgroundMouseDown, itemContextMenu, itemMouseDown } from "../lib/pointer";
+import { rememberScroll, scrollKey, scrollMark } from "../lib/scrollMemory";
 import { rowHeight, useStore } from "../lib/store";
+import { useDelayed } from "../lib/useDelayed";
 import { FileIcon } from "./FileIcon";
 import { GitBadge } from "./GitBadge";
 import { TagDots } from "./TagDots";
 import { RenameInput } from "./RenameInput";
 import { Splitter, useFollowCursor, useSortSensors } from "./ui";
 
+/** Column widths as CSS variables, so a resize moves them without re-rendering every row. */
+const templateWithVars = (cols: ColumnId[], widths: Partial<Record<ColumnId, number>>) =>
+  [`minmax(${NAME_MIN}px,1fr)`, ...cols.map((c) => `var(--col-${c}, ${columnWidth(c, widths)}px)`)].join(" ");
+
 export function ListView({ dropTarget }: { dropTarget: string | null }) {
   const entries = useListing((s) => s.entries);
+  const path = useListing((s) => s.path);
+  const loading = useListing((s) => s.loading);
   const git = useListing((s) => s.git);
   const selection = useStore((s) => s.selection);
   const renaming = useStore((s) => s.renaming);
   const cut = useStore((s) => s.cut);
   const cols = useStore((s) => s.columns);
   const widths = useStore((s) => s.columnWidths);
-  const template = useMemo(() => gridTemplate(cols, widths), [cols, widths]);
+  const template = useMemo(() => templateWithVars(cols, widths), [cols, widths]);
   const row = useStore((s) => rowHeight(s.density, s.fontSize));
   const absolute = useStore((s) => s.dateFormat === "absolute");
   const badges = useStore((s) => s.gitBadges);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
+  // A fast folder never shows its skeleton; a slow one gets rows of the right shape.
+  const skeleton = useDelayed(loading && entries.length === 0);
+
+  const indexOf = useMemo(() => new Map(entries.map((e, i) => [e.path, i])), [entries]);
+  const renamingIndex = renaming ? (indexOf.get(renaming) ?? -1) : -1;
 
   const virtual = useVirtualizer({
     count: entries.length,
@@ -40,12 +53,33 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
     overscan: 12,
     paddingStart: 4,
     paddingEnd: 12,
+    // A row being renamed must stay mounted: unmounting its field would cancel the rename.
+    rangeExtractor: (range) => {
+      const base = defaultRangeExtractor(range);
+      return renamingIndex < 0 || base.includes(renamingIndex) ? base : [...base, renamingIndex].sort((a, b) => a - b);
+    },
   });
   // Cached row offsets were measured at the old height.
   useEffect(() => virtual.measure(), [row, virtual]);
 
+  // Each folder remembers where it was left; a folder the user hasn't visited starts at the top.
+  const scrollKeyFor = scrollKey("list", path);
+  const savedTop = useRef(0);
+  useEffect(() => {
+    // Saved whenever the folder, the cursor or the listing changes; scrolling saves in its handler.
+    if (entries.length) rememberScroll(scrollKeyFor, { top: savedTop.current, cursor: selection.at(-1) });
+  }, [scrollKeyFor, selection, entries.length]);
+  const restoredFor = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || restoredFor.current === path || !entries.length) return;
+    savedTop.current = scrollMark(scrollKeyFor)?.top ?? 0;
+    el.scrollTop = savedTop.current;
+    restoredFor.current = path;
+  }, [path, entries.length, scrollKeyFor]);
+
   const cursor = selection.at(-1);
-  const cursorIndex = entries.findIndex((e) => e.path === cursor);
+  const cursorIndex = (cursor ? indexOf.get(cursor) : undefined) ?? -1;
   useFollowCursor(scrollRef, cursor, cursorIndex, () => virtual.scrollToIndex(cursorIndex, { align: "auto" }), "option", !!renaming);
 
   // Memoized: the virtualizer re-renders this on every scroll frame.
@@ -57,17 +91,29 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
       <Header cols={cols} template={template} scrolled={scrolled} />
       <div
         ref={scrollRef}
-        className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]"
-        onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+        data-list
+        tabIndex={-1}
+        className="min-h-0 flex-1 overflow-auto outline-none [scrollbar-gutter:stable]"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          savedTop.current = el.scrollTop;
+          rememberScroll(scrollKeyFor, { top: el.scrollTop, cursor: selection.at(-1) });
+          const next = el.scrollTop > 0;
+          setScrolled((prev) => (prev === next ? prev : next));
+        }}
         onMouseDown={backgroundMouseDown}
         onContextMenu={backgroundContextMenu}
       >
+        {skeleton ? (
+          <SkeletonRows cols={cols} template={template} />
+        ) : (
         <div
+          key={path}
           role="listbox"
           aria-label="Files"
           aria-multiselectable
           style={{ height: virtual.getTotalSize() }}
-          className="relative"
+          className="relative [animation:fade_150ms_ease-out]"
           onMouseDown={backgroundMouseDown}
         >
           {virtual.getVirtualItems().map((v) => {
@@ -97,7 +143,33 @@ export function ListView({ dropTarget }: { dropTarget: string | null }) {
             );
           })}
         </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+const SKELETON_WIDTHS = ["42%", "64%", "51%", "73%", "37%", "58%"];
+
+/** Loading placeholder with the real row geometry: same height, same columns, icon and text bars. */
+function SkeletonRows({ cols, template }: { cols: ColumnId[]; template: string }) {
+  return (
+    <div role="presentation" aria-hidden className="pt-1">
+      {Array.from({ length: 14 }, (_, i) => (
+        <div
+          key={i}
+          style={{ gridTemplateColumns: template, height: "var(--row-h)" }}
+          className="mx-1.5 grid items-center rounded-lg px-0.5"
+        >
+          <div className="flex min-w-0 items-center gap-2 pl-2">
+            <span className="size-[18px] shrink-0 rounded-md bg-hover" />
+            <span className="h-2 rounded-full bg-hover" style={{ width: SKELETON_WIDTHS[i % SKELETON_WIDTHS.length] }} />
+          </div>
+          {cols.map((id) => (
+            <span key={id} className="mx-2 h-2 rounded-full bg-hover" />
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -165,7 +237,7 @@ function Header({ cols, template, scrolled }: { cols: ColumnId[]; template: stri
       className={clsx(
         // Same column edges as the rows: their 6px inset + 1px border + 2px padding, plus the 10px scrollbar gutter on the right.
         "grid h-8 shrink-0 items-center border-b pr-[19px] pl-[9px] text-caption text-faint transition-colors",
-        scrolled ? "border-stroke shadow-[0_1px_0_var(--glass-edge)]" : "border-transparent",
+        scrolled ? "border-stroke" : "border-transparent",
       )}
     >
       {/* Lines up with the file name: the row's 8px padding, 18px icon and 8px gap. */}
@@ -182,14 +254,14 @@ function Header({ cols, template, scrolled }: { cols: ColumnId[]; template: stri
 }
 
 function HeaderCell({ id }: { id: ColumnId }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  // Pointer-only sorting: spreading dnd-kit's role/tabIndex here would claim keyboard support.
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   const col = COLUMNS[id];
   return (
     <div
       ref={setNodeRef}
       style={{ transform: transform ? `translateX(${transform.x}px)` : undefined, transition }}
       className={clsx("relative flex h-full min-w-0 items-center", isDragging && "z-10 opacity-70")}
-      {...attributes}
       {...listeners}
     >
       <ResizeHandle id={id} />
@@ -226,18 +298,32 @@ function ResizeHandle({ id }: { id: ColumnId }) {
     el.setPointerCapture(e.pointerId);
     const x0 = e.clientX;
     const w0 = columnWidth(id, useStore.getState().columnWidths);
-    const move = (m: PointerEvent) => {
-      const { columnWidths, set } = useStore.getState();
-      set({ columnWidths: { ...columnWidths, [id]: clampWidth(id, w0 + x0 - m.clientX) } });
+    const root = document.documentElement;
+    let latest = w0;
+    let frame = 0;
+    // The rows follow a CSS variable, so a drag costs one layout per frame and no re-renders.
+    const apply = () => {
+      frame = 0;
+      root.style.setProperty(`--col-${id}`, `${latest}px`);
     };
-    const up = () => {
+    const move = (m: PointerEvent) => {
+      latest = clampWidth(id, w0 + x0 - m.clientX);
+      if (!frame) frame = requestAnimationFrame(apply);
+    };
+    const finish = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
       el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", up);
+      el.removeEventListener("pointerup", finish);
+      el.removeEventListener("pointercancel", finish);
+      const { columnWidths, set } = useStore.getState();
+      set({ columnWidths: { ...columnWidths, [id]: latest } });
+      // Drop the override once React has rendered the committed width, so nothing blinks.
+      requestAnimationFrame(() => root.style.removeProperty(`--col-${id}`));
     };
     el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
+    el.addEventListener("pointerup", finish);
+    el.addEventListener("pointercancel", finish);
   };
   const onDoubleClick = () => {
     const entries = useListing.getState().entries;
@@ -321,7 +407,9 @@ const Row = memo(function Row({
       onFocus={() => {
         if (!selected) useStore.getState().select([entry.path]);
       }}
-      data-drop={folder ? entry.path : undefined}
+      // An app bundle is a document, not a destination.
+      data-drop={folder && !isApp(entry) ? entry.path : undefined}
+      data-drop-spring={folder && !isApp(entry) ? "1" : undefined}
       onMouseDown={(e) => itemMouseDown(e, entry)}
       onContextMenu={(e) => itemContextMenu(e, entry)}
       style={{ transform: `translateY(${top}px)`, height: "var(--row-h)", gridTemplateColumns: template }}
@@ -330,8 +418,8 @@ const Row = memo(function Row({
         selected ? "glass-file-selected" : "border border-transparent hover:bg-hover",
         joinTop && "rounded-t-none",
         joinBottom && "rounded-b-none",
-        cursor && "ring-1 ring-accent/50 ring-inset",
-        dimmed && "opacity-45",
+        cursor && "ring-1 ring-focus/50 ring-inset",
+        dimmed && "text-fg-dim",
         dropping && "bg-accent-soft ring-1 ring-accent ring-inset",
       )}
     >
@@ -340,15 +428,18 @@ const Row = memo(function Row({
         {renaming ? (
           <RenameInput path={entry.path} name={entry.name} className="h-6 flex-1" />
         ) : (
-          <span data-name className={clsx("truncate", entry.hidden && "opacity-55")}>
+          <span data-name className={clsx("truncate", entry.hidden && "text-fg-dim")}>
             {stem}
             {ext && <span className="text-faint">{ext}</span>}
           </span>
         )}
         {!renaming && <TagDots tags={entry.tags} />}
-        {git && !renaming && !cols.includes("git") && (
-          <span className="ml-auto flex shrink-0 items-center pr-2">
-            <GitBadge status={git} folder={folder} />
+        {!renaming && !cols.includes("git") && (
+          // Space for the badge is always reserved, so the name never re-truncates when git arrives.
+          <span className="ml-auto flex w-5 shrink-0 items-center justify-end pr-1">
+            <span className={clsx("grid w-2.5 place-items-center transition-opacity duration-150", git ? "opacity-100" : "opacity-0")}>
+              {git && <GitBadge status={git} folder={folder} />}
+            </span>
           </span>
         )}
       </div>

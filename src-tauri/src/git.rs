@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use git2::build::CheckoutBuilder;
 use git2::{IndexAddOption, Repository, Status, StatusOptions};
@@ -67,13 +69,138 @@ fn rank(s: GitStatus) -> u8 {
     }
 }
 
+/// How long one repository's status is reused. Rapid navigation and `fs-change` bursts
+/// ask for the same repository again and again; rescanning it per listing is the cost this
+/// avoids.
+const STATUS_TTL: Duration = Duration::from_secs(1);
+
+/// A scan slower than this is logged: a huge repository or a stalled volume is making
+/// navigation feel slow.
+const SCAN_WARN: Duration = Duration::from_millis(250);
+
+/// The whole repository's status, relative to its workdir, plus what the branch chip shows.
+#[derive(Default)]
+struct RepoStatus {
+    root: String,
+    branch: Option<String>,
+    ahead: Option<usize>,
+    behind: Option<usize>,
+    /// The most significant status per changed path, relative to the workdir.
+    changed: HashMap<PathBuf, GitStatus>,
+}
+
+enum Slot {
+    /// A scan for this root is running; callers wait for it rather than start another.
+    Loading,
+    Ready(Arc<RepoStatus>, Instant),
+}
+
+/// One status scan per repository root, shared by every folder in it. Concurrent callers
+/// coalesce: the first scans, the rest wait for that scan and read the same map, so a burst
+/// of navigation or `fs-change` reloads costs one scan.
+#[derive(Default)]
+struct StatusCache {
+    slots: Mutex<HashMap<PathBuf, Slot>>,
+    ready: Condvar,
+}
+
+impl StatusCache {
+    fn get(&self, root: &Path, ttl: Duration, load: impl Fn() -> Result<RepoStatus>) -> Result<Arc<RepoStatus>> {
+        let slots = || self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = slots();
+        loop {
+            match guard.get(root) {
+                Some(Slot::Ready(status, at)) if at.elapsed() < ttl => return Ok(status.clone()),
+                Some(Slot::Loading) => guard = self.ready.wait(guard).unwrap_or_else(PoisonError::into_inner),
+                _ => break,
+            }
+        }
+        guard.insert(root.to_path_buf(), Slot::Loading);
+        // A panic in the scan must not leave later callers waiting on a `Loading` slot.
+        let commit = Commit { cache: self, root, done: false };
+        drop(guard);
+
+        let status = load().map(Arc::new);
+
+        let mut guard = slots();
+        match &status {
+            Ok(status) => {
+                guard.insert(root.to_path_buf(), Slot::Ready(status.clone(), Instant::now()));
+            }
+            // Failures aren't cached: the next call retries.
+            Err(_) => {
+                guard.remove(root);
+            }
+        }
+        commit.finish();
+        drop(guard);
+        self.ready.notify_all();
+        status
+    }
+}
+
+/// Clears a running scan's `Loading` slot if the scan panicked before it could.
+struct Commit<'a> {
+    cache: &'a StatusCache,
+    root: &'a Path,
+    done: bool,
+}
+
+impl Commit<'_> {
+    fn finish(mut self) {
+        self.done = true;
+    }
+}
+
+impl Drop for Commit<'_> {
+    fn drop(&mut self) {
+        if self.done {
+            return;
+        }
+        self.cache.slots.lock().unwrap_or_else(PoisonError::into_inner).remove(self.root);
+        self.cache.ready.notify_all();
+    }
+}
+
+static STATUS: LazyLock<StatusCache> = LazyLock::new(StatusCache::default);
+
 pub fn info(dir: &Path) -> Result<Option<GitInfo>> {
     let Ok(repo) = Repository::discover(dir) else { return Ok(None) };
     let Some(workdir) = repo.workdir() else { return Ok(None) };
     let workdir = workdir.canonicalize()?;
     let dir = dir.canonicalize()?;
     let Ok(prefix) = dir.strip_prefix(&workdir) else { return Ok(None) };
+    drop(repo);
 
+    let status = STATUS.get(&workdir, STATUS_TTL, || scan(&workdir))?;
+
+    // Only this folder's direct children get badges; a folder takes the most significant
+    // status of anything beneath it.
+    let mut rollup = HashMap::new();
+    for (path, &l) in &status.changed {
+        let Ok(rest) = path.strip_prefix(prefix) else { continue };
+        let Some(Component::Normal(child)) = rest.components().next() else { continue };
+        let slot = rollup.entry(child.to_string_lossy().into_owned()).or_insert(l);
+        if rank(l) > rank(*slot) {
+            *slot = l;
+        }
+    }
+
+    Ok(Some(GitInfo {
+        root: status.root.clone(),
+        branch: status.branch.clone(),
+        status: rollup,
+        dirty: status.changed.len(),
+        ahead: status.ahead,
+        behind: status.behind,
+    }))
+}
+
+/// Reads the repository's branch and the status of every changed path. `statuses` is the
+/// slow part; it runs once per repository per TTL, whatever the number of folders asked for.
+fn scan(root: &Path) -> Result<RepoStatus> {
+    let started = Instant::now();
+    let repo = Repository::open(root)?;
     let branch = repo.head().ok().and_then(|h| {
         h.shorthand().ok().map(str::to_owned).or_else(|| h.target().map(|o| o.to_string()[..7].to_owned()))
     });
@@ -84,20 +211,17 @@ pub fn info(dir: &Path) -> Result<Option<GitInfo>> {
     let mut opts = StatusOptions::new();
     opts.include_untracked(true).recurse_untracked_dirs(false).include_ignored(false);
 
-    let mut status = HashMap::new();
-    let mut dirty = 0;
+    let mut changed = HashMap::new();
     for e in repo.statuses(Some(&mut opts))?.iter() {
         let (Some(path), Some(l)) = (e.path().ok(), letter(e.status())) else { continue };
-        dirty += 1;
-        let Ok(rest) = Path::new(path).strip_prefix(prefix) else { continue };
-        let Some(Component::Normal(child)) = rest.components().next() else { continue };
-        let slot = status.entry(child.to_string_lossy().into_owned()).or_insert(l);
-        if rank(l) > rank(*slot) {
-            *slot = l;
-        }
+        changed.entry(PathBuf::from(path)).or_insert(l);
     }
 
-    Ok(Some(GitInfo { root: workdir.to_string_lossy().into_owned(), branch, status, dirty, ahead, behind }))
+    let elapsed = started.elapsed();
+    if elapsed > SCAN_WARN {
+        log::warn!("git status scan of {} took {}ms ({} changed)", root.display(), elapsed.as_millis(), changed.len());
+    }
+    Ok(RepoStatus { root: root.to_string_lossy().into_owned(), branch, ahead, behind, changed })
 }
 
 fn upstream_counts(repo: &Repository) -> Option<(usize, usize)> {
@@ -239,6 +363,34 @@ pub fn web_base(url: &str) -> Option<String> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn concurrent_status_scans_are_coalesced_and_cached() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let ttl = Duration::from_millis(100);
+        let cache = StatusCache::default();
+        let root = Path::new("/nonexistent/ponder-cache-test");
+        let scans = AtomicUsize::new(0);
+        let load = || {
+            scans.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(100));
+            Ok(RepoStatus::default())
+        };
+        // Concurrent callers wait for the one scan instead of starting their own.
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| cache.get(root, ttl, load).unwrap());
+            }
+        });
+        assert_eq!(scans.load(Ordering::SeqCst), 1);
+        // Within the TTL the cached map is reused.
+        cache.get(root, ttl, load).unwrap();
+        assert_eq!(scans.load(Ordering::SeqCst), 1);
+        // After it, exactly one fresh scan.
+        std::thread::sleep(ttl + Duration::from_millis(20));
+        cache.get(root, ttl, load).unwrap();
+        assert_eq!(scans.load(Ordering::SeqCst), 2);
+    }
 
     #[test]
     fn rolls_status_up_to_direct_children() {

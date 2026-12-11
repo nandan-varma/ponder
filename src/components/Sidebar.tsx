@@ -11,10 +11,10 @@ import { tagCss, tagLabels } from "../lib/tags";
 import { PIN_ZONE } from "../lib/dropTarget";
 import { basename } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
-import { rankRecents } from "../lib/visits";
+import { rankRecents, stableRecents } from "../lib/visits";
 import { isSettings, resizedWidth, tagPath, sidebarCss, SIDEBAR_WIDTH, useActiveTab, useStore, type SectionId } from "../lib/store";
 import { attempt, toast } from "../lib/toast";
-import { ignore } from "../lib/log";
+import { quiet } from "../lib/log";
 import { Splitter, useSortSensors } from "./ui";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -53,10 +53,14 @@ const tagIcon = (color: number) =>
   };
 
 /** Finder's standard tags, in Finder's order, loaded once. */
-function useTags(): Item[] {
-  const [tags, setTags] = useState<Tag[]>([]);
-  useEffect(() => void tagLabels().then(setTags), []);
-  return useMemo(() => tags.map((t) => ({ path: tagPath(t.name), name: t.name, icon: tagIcon(t.color) })), [tags]);
+function useTags(): { items: Item[]; ready: boolean } {
+  const [tags, setTags] = useState<Tag[] | null>(null);
+  useEffect(() => void tagLabels().then(setTags, quiet), []);
+  const items = useMemo(
+    () => (tags ?? []).map((t) => ({ path: tagPath(t.name), name: t.name, icon: tagIcon(t.color) })),
+    [tags],
+  );
+  return { items, ready: tags !== null };
 }
 
 const toItem = (p: Place): Item => ({ path: p.path, name: p.name, icon: ICONS[p.icon] ?? Folder, ejectable: p.ejectable });
@@ -75,9 +79,14 @@ const ordered = (places: Place[], order: string[]) => {
 
 function usePlaces() {
   const [places, setPlaces] = useState<[Place[], Place[]]>([[], []]);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     // Keeps the last good list if the backend call fails.
-    const load = () => void api.places().then(setPlaces, ignore("load places"));
+    const load = () =>
+      void api.places().then(([p, v]) => {
+        setPlaces([p, v]);
+        setReady(true);
+      }, quiet);
     load();
     // Volumes come and go; refresh when the window regains focus.
     window.addEventListener("focus", load);
@@ -87,26 +96,30 @@ function usePlaces() {
       window.removeEventListener(PLACES_CHANGED, load);
     };
   }, []);
-  return places;
+  return [places[0], places[1], ready] as const;
 }
 
 /**
- * Recents ranked by frecency, frozen while the pointer is over the sidebar so
- * nothing moves under the cursor; it catches up when the pointer leaves.
+ * The Recent section, frozen for the session: frecency sorts it once, then folders visited
+ * since append instead of the section reshuffling as you navigate.
  */
-function useStableRecents(exclude: Set<string>, frozen: boolean) {
+function useFrozenRecents(exclude: Set<string>) {
   const visits = useStore((s) => s.visits);
-  const key = rankRecents(visits, exclude, RECENT_SLOTS, Date.now()).join("\n");
-  const [shown, setShown] = useState(key);
-  useEffect(() => {
-    if (!frozen) setShown(key);
-  }, [key, frozen]);
-  return shown ? shown.split("\n") : [];
+  const excludeKey = [...exclude].sort().join("\n");
+  const ranked = useMemo(
+    () => rankRecents(visits, new Set(excludeKey ? excludeKey.split("\n") : []), RECENT_SLOTS, Date.now()),
+    [visits, excludeKey],
+  );
+  const [shown, setShown] = useState<string[]>(() => ranked);
+  useEffect(() => setShown((prev) => stableRecents(prev, ranked, RECENT_SLOTS)), [ranked]);
+  return shown;
 }
 
+/** Widths for the placeholder rows, so each section's shape is settled before its list lands. */
+const PENDING_WIDTHS = ["54%", "42%", "63%"];
+
 export function Sidebar({ dropTarget }: { dropTarget: string | null }) {
-  const [rawPlaces, rawVolumes] = usePlaces();
-  const [hovered, setHovered] = useState(false);
+  const [rawPlaces, rawVolumes, placesReady] = usePlaces();
   const s = useStore(
     useShallow(({ sidebarWidth, pinned, home, hiddenPlaces, placeOrder, hiddenSections, set }) => ({
       sidebarWidth, pinned, home, hiddenPlaces, placeOrder, hiddenSections, set,
@@ -119,9 +132,14 @@ export function Sidebar({ dropTarget }: { dropTarget: string | null }) {
   const places = ordered(rawPlaces, s.placeOrder).filter((p) => !hidden.has(p.path));
   const volumes = rawVolumes.filter((p) => !hidden.has(p.path));
   const exclude = new Set([...s.pinned, ...rawPlaces.map((p) => p.path), ...rawVolumes.map((p) => p.path)]);
-  const recents = useStableRecents(exclude, hovered);
-  const tags = useTags();
+  const recents = useFrozenRecents(exclude);
+  const { items: tags, ready: tagsReady } = useTags();
   const pinning = dropTarget === PIN_ZONE;
+  // Sections whose list is still loading reserve their space rather than popping in one by one.
+  const pending: Partial<Record<SectionId, number>> = {
+    ...(placesReady ? {} : { places: 5, volumes: 2 }),
+    ...(tagsReady ? {} : { tags: 3 }),
+  };
 
   const items: Record<SectionId, Item[]> = {
     pinned: s.pinned.map((p) => folderItem(p, s.home)),
@@ -132,25 +150,40 @@ export function Sidebar({ dropTarget }: { dropTarget: string | null }) {
   };
   const reorder: Partial<Record<SectionId, (paths: string[]) => void>> = {
     pinned: (pinned) => s.set({ pinned }),
-    places: (placeOrder) => s.set({ placeOrder }),
+    places: (placeOrder) => {
+      // Hidden places aren't in the dragged list; keep their previous relative order after it.
+      const kept = s.placeOrder.filter((p) => s.hiddenPlaces.includes(p));
+      const added = s.hiddenPlaces.filter((p) => !kept.includes(p));
+      s.set({ placeOrder: [...placeOrder, ...kept, ...added] });
+    },
   };
 
   return (
     <aside
       style={{ width: sidebarCss(s.sidebarWidth) }}
       className="relative flex shrink-0 flex-col"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
     >
       <nav
         data-drop={PIN_ZONE}
-        className={clsx("mx-1 flex-1 overflow-y-auto rounded-xl px-1 pt-1 pb-3 transition-colors", pinning && "bg-accent-soft/40 ring-1 ring-accent/50")}
-      >
-        {(Object.keys(SECTIONS) as SectionId[]).map((id) =>
-          s.hiddenSections.includes(id) || (!items[id].length && !(id === "pinned" && pinning)) ? null : (
-            <Section key={id} id={id} items={items[id]} current={current} dropTarget={dropTarget} onReorder={reorder[id]} />
-          ),
+        className={clsx(
+          "mx-1 flex-1 overflow-y-auto rounded-xl px-1 pt-1 pb-3 transition-colors [scrollbar-gutter:stable]",
+          pinning && "bg-accent-soft/40 ring-1 ring-accent/50",
         )}
+      >
+        {(Object.keys(SECTIONS) as SectionId[]).map((id) => {
+          const placeholders = pending[id] ?? 0;
+          return s.hiddenSections.includes(id) || (!items[id].length && !placeholders && !(id === "pinned" && pinning)) ? null : (
+            <Section
+              key={id}
+              id={id}
+              items={items[id]}
+              placeholders={placeholders}
+              current={current}
+              dropTarget={dropTarget}
+              onReorder={reorder[id]}
+            />
+          );
+        })}
       </nav>
       <div className="glass-divider-top mx-2 mb-2 pt-2">
         <button type="button" onClick={() => useStore.getState().openSettings()}
@@ -201,12 +234,15 @@ async function sectionMenu(id: SectionId) {
 function Section({
   id,
   items,
+  placeholders = 0,
   current,
   dropTarget,
   onReorder,
 }: {
   id: SectionId;
   items: Item[];
+  /** Rows of reserved space shown until the section's list arrives. */
+  placeholders?: number;
   current?: string;
   dropTarget: string | null;
   onReorder?: (paths: string[]) => void;
@@ -242,14 +278,24 @@ function Section({
       {!collapsed && (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={paths} strategy={verticalListSortingStrategy} disabled={!onReorder}>
-            {items.map((item) => (
-              <Row key={item.path} section={id} item={item} active={current === item.path} dropping={dropTarget === item.path} />
-            ))}
-            {id === "pinned" && dropTarget === PIN_ZONE && (
-              <div className="flex h-[30px] items-center gap-2.5 rounded-lg border border-dashed border-accent/60 px-2.5 text-xs text-accent">
-                <Pin size={13} /> Drop to pin
-              </div>
-            )}
+            {/* The list fades in once it lands; the placeholders keep its space until then. */}
+            <div key={items.length ? "rows" : `pending-${placeholders}`} className={items.length ? "[animation:fade_150ms_ease-out]" : undefined}>
+              {items.map((item) => (
+                <Row key={item.path} section={id} item={item} active={current === item.path} dropping={dropTarget === item.path} />
+              ))}
+              {!items.length &&
+                Array.from({ length: placeholders }, (_, i) => (
+                  <div key={i} aria-hidden className="flex h-[32px] items-center gap-2.5 rounded-lg px-2.5">
+                    <span className="size-[15px] shrink-0 rounded bg-hover" />
+                    <span className="h-2 rounded-full bg-hover" style={{ width: PENDING_WIDTHS[i % PENDING_WIDTHS.length] }} />
+                  </div>
+                ))}
+              {id === "pinned" && dropTarget === PIN_ZONE && (
+                <div className="flex h-[30px] items-center gap-2.5 rounded-lg border border-dashed border-accent/60 px-2.5 text-xs text-accent">
+                  <Pin size={13} /> Drop to pin
+                </div>
+              )}
+            </div>
           </SortableContext>
         </DndContext>
       )}
@@ -268,9 +314,8 @@ async function eject(path: string, name: string) {
 }
 
 function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dropping }: { section: SectionId; item: Item; active: boolean; dropping: boolean }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: path });
-  // Unsortable sections (Recent, Volumes) would otherwise announce their rows as disabled.
-  const sortAttrs = attributes["aria-disabled"] ? {} : attributes;
+  // Pointer-only sorting: dnd-kit's role/aria attributes would claim keyboard support it lacks.
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: path });
   const { navigate, togglePin } = useStore.getState();
   return (
     <div
@@ -278,6 +323,7 @@ function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dro
       {...listeners}
       style={{ transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined, transition }}
       data-drop={path}
+      data-drop-spring={section === "tags" ? undefined : "1"}
       title={path}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -287,10 +333,10 @@ function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dro
         "group flex h-[32px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-body transition-[background-color,box-shadow,color] duration-150",
         active ? "glass-sidebar-active text-fg" : "border border-transparent text-muted hover:bg-hover hover:text-fg",
         dropping && "bg-accent-soft text-fg ring-1 ring-accent/60",
-        isDragging && "relative z-10 bg-raised shadow-lg",
+        isDragging && "relative z-10 bg-raised shadow-raised",
       )}
     >
-      <button {...sortAttrs} onClick={() => navigate(path)} className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left">
+      <button onClick={() => navigate(path)} className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left">
         <Icon size={15} strokeWidth={1.75} className={clsx("shrink-0", active ? "text-accent" : "text-faint group-hover:text-muted")} />
         <span className="min-w-0 flex-1 truncate">{name}</span>
       </button>
@@ -304,7 +350,7 @@ function Row({ section, item: { path, name, icon: Icon, ejectable }, active, dro
           onClick={() => {
             void eject(path, name);
           }}
-          className="grid size-5 place-items-center rounded-md text-faint opacity-60 group-hover:opacity-100 hover:text-fg focus-visible:opacity-100"
+          className="grid size-5 place-items-center rounded-md text-faint group-hover:text-fg hover:text-fg"
         >
           <Eject size={11} />
         </button>

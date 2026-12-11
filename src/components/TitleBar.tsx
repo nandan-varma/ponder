@@ -2,11 +2,11 @@ import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dnd-kit/sortable";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import clsx from "clsx";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { PanelRight, Plus, SquareTerminal, X } from "lucide-react";
 import { useDropTarget } from "../lib/dnd";
 import { popupMenu, type Item } from "../lib/menu";
-import { pathLabel, useStore, type Tab } from "../lib/store";
+import { pathLabel, tabLabels, useStore, type Tab } from "../lib/store";
 import { IconButton, useSortSensors } from "./ui";
 
 /** Window chrome: tabs live here, beside the traffic lights, like a browser. */
@@ -20,6 +20,8 @@ export function TitleBar() {
   const { newTab, toggle, moveTab } = useStore.getState();
   const dropTarget = useDropTarget();
   const sensors = useSortSensors();
+  // Folders with the same name (two `src` tabs) show their parent so they stay tellable apart.
+  const labels = useMemo(() => tabLabels(tabs, home), [tabs, home]);
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (over && active.id !== over.id)
       moveTab(
@@ -44,7 +46,7 @@ export function TitleBar() {
                   tab={t}
                   active={t.id === activeId}
                   closable={tabs.length > 1}
-                  label={pathLabel(t.path, home)}
+                  label={labels.get(t.id) ?? pathLabel(t.path, home)}
                   dropping={dropTarget === t.path}
                 />
               ))}
@@ -68,7 +70,8 @@ export function TitleBar() {
 }
 
 function TabItem({ tab: t, active, closable, label, dropping }: { tab: Tab; active: boolean; closable: boolean; label: string; dropping: boolean }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: t.id });
+  // Pointer-only tab sorting: dnd-kit's role/tabIndex would claim keyboard support it lacks.
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: t.id });
   const { selectTab, closeTab } = useStore.getState();
   const el = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -80,7 +83,6 @@ function TabItem({ tab: t, active, closable, label, dropping }: { tab: Tab; acti
         setNodeRef(node);
         el.current = node;
       }}
-      {...attributes}
       {...listeners}
       role="tab"
       aria-selected={active}
@@ -88,6 +90,7 @@ function TabItem({ tab: t, active, closable, label, dropping }: { tab: Tab; acti
       // Files dragged onto a tab move into its folder.
       data-drop={t.path}
       data-drop-tab={t.id}
+      data-drop-spring="1"
       style={{
         transform: transform ? `translate3d(${transform.x}px, 0, 0)` : undefined,
         transition,
@@ -101,7 +104,7 @@ function TabItem({ tab: t, active, closable, label, dropping }: { tab: Tab; acti
         "group relative flex h-8 w-40 min-w-40 shrink-0 items-center rounded-[10px] pr-6 pl-3 text-xs transition-[background-color,box-shadow,color] duration-150",
         active ? "glass-tab-active text-fg" : "border border-transparent text-muted hover:bg-hover hover:text-fg",
         dropping && "bg-accent-soft text-fg ring-1 ring-accent/60",
-        isDragging && "z-10 shadow-lg",
+        isDragging && "z-10 shadow-raised",
       )}
     >
       <span className="truncate">{label}</span>

@@ -8,10 +8,11 @@ import { useListing } from "../lib/listing";
 import { basename, dirname, tildify } from "../lib/path";
 import { parseQuery } from "../lib/query";
 import { isVirtual, useStore } from "../lib/store";
+import { useDelayed } from "../lib/useDelayed";
 import { rankHits } from "../lib/visits";
 import { FileIcon } from "./FileIcon";
 import { Kbd } from "./ui";
-import { ignore } from "../lib/log";
+import { quiet } from "../lib/log";
 
 type Result = { path: string; isDir: boolean };
 
@@ -26,11 +27,14 @@ export function SearchField() {
   const root = useListing((s) => s.path);
   const showHidden = useStore((s) => s.showHidden);
   const here = useListing((s) => s.entries.length);
+  const loading = useListing((s) => s.loading);
   const input = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
   const [names, setNames] = useState<Hit[]>([]);
   const [lines, setLines] = useState<LineHit[]>([]);
   const [busy, setBusy] = useState(false);
+  // A walk that finishes in a frame shouldn't flash a spinner.
+  const showBusy = useDelayed(busy);
   const [active, setActive] = useState(-1);
   const recentSearches = useStore((s) => s.recentSearches);
   const { text: q, filters, filtered } = parseQuery(query);
@@ -45,17 +49,23 @@ export function SearchField() {
   useEffect(() => {
     setActive(-1);
     // A tag view has no subfolders to walk; the query still narrows its listing.
-    if ((!q && !filtered) || isVirtual(root)) return void api.cancelSearch().catch(ignore("cancel search")), setNames([]), setLines([]), setBusy(false);
+    if ((!q && !filtered) || isVirtual(root)) {
+      void api.cancelSearch().catch(quiet);
+      setNames([]);
+      setLines([]);
+      setBusy(false);
+      return;
+    }
     let live = true;
     setBusy(true);
     setNames([]);
     setLines([]);
-    // Debounced so fast typing doesn't start a walk per keystroke; the backend cancels superseded runs.
-    let started = false;
+    // The backend bails out of a superseded walk by generation, so a new query never cancels
+    // one; only clearing the field or closing the search does. Debounced so fast typing doesn't
+    // start a walk per keystroke, and longer for real queries, which go on to grep contents.
     const t = setTimeout(() => {
       let found: LineHit[] = [];
       setLines([]);
-      started = true;
       api
         .search(root, q, { ...filters, hidden: showHidden, contents: useStore.getState().searchContents }, (e) => {
           if (!live) return;
@@ -65,14 +75,20 @@ export function SearchField() {
           else setBusy(false);
         })
         .catch(() => live && setBusy(false));
-    }, 50);
+    }, q.length >= 3 ? 150 : 50);
     return () => {
       live = false;
       clearTimeout(t);
-      // A walk still running for the old query or folder is wasted work.
-      if (started) void api.cancelSearch().catch(ignore("cancel search"));
     };
   }, [root, query, showHidden]);
+
+  // Closing the search or leaving the view is the only thing that should stop a walk.
+  useEffect(
+    () => () => {
+      void api.cancelSearch().catch(quiet);
+    },
+    [],
+  );
 
   const results: Result[] = [...names, ...lines.map((l) => ({ path: l.path, isDir: false }))];
 
@@ -122,7 +138,7 @@ export function SearchField() {
     onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation(),
     onClick: () => reveal(results[i]!),
     className: clsx(
-      "flex h-8 w-full cursor-default items-center gap-2.5 rounded-lg px-2.5 text-left text-body focus-visible:outline-2 focus-visible:outline-accent",
+      "flex h-8 w-full cursor-default items-center gap-2.5 rounded-lg px-2.5 text-left text-body focus-visible:outline-2 focus-visible:outline-focus",
       i === active ? "bg-accent-soft text-fg" : "text-muted",
     ),
   });
@@ -134,7 +150,7 @@ export function SearchField() {
       <label
         className={clsx(
           "flex h-8 w-72 items-center gap-2 rounded-lg px-2.5 transition-[background-color,box-shadow] duration-150",
-          focused ? "bg-hover ring-1 ring-accent/60" : "bg-hover/60 hover:bg-hover",
+          focused ? "bg-hover ring-1 ring-focus/60" : "bg-hover/60 hover:bg-hover",
         )}
       >
         <Search size={14} className={clsx("shrink-0", focused ? "text-accent" : "text-faint")} />
@@ -160,29 +176,30 @@ export function SearchField() {
       </label>
 
       {focused && !query && recentSearches.length > 0 && (
-        <div onMouseDown={(e) => e.preventDefault()} className="absolute top-full right-0 z-40 mt-1.5 w-72 rounded-xl border border-stroke bg-popover p-1.5 shadow-xl backdrop-blur-2xl">
+        <div onMouseDown={(e) => e.preventDefault()} className="absolute top-full right-0 z-40 mt-1.5 w-72 rounded-xl border border-stroke bg-popover p-1.5 shadow-popover backdrop-blur-2xl">
           <Heading>Recent searches</Heading>
           {recentSearches.map((s) => (
-            <button key={s} onKeyDown={(e) => e.stopPropagation()} onClick={() => { remember(s); set({ filter: s }); input.current?.focus(); }} className="block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">{s}</button>
+            <button key={s} onKeyDown={(e) => e.stopPropagation()} onClick={() => { remember(s); set({ filter: s }); input.current?.focus(); }} className="block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-focus">{s}</button>
           ))}
         </div>
       )}
       {focused && (q || filtered) && (
         <div
           onMouseDown={(e) => e.preventDefault()}
-          className="absolute top-full right-0 z-40 mt-1.5 flex max-h-[60vh] w-[min(560px,80vw)] flex-col overflow-hidden rounded-xl border border-stroke bg-popover shadow-float backdrop-blur-2xl [animation:rise_160ms_var(--ease-out)]"
+          className="absolute top-full right-0 z-40 mt-1.5 flex max-h-[60vh] w-[min(560px,80vw)] flex-col overflow-hidden rounded-xl border border-stroke bg-popover shadow-popover backdrop-blur-2xl [animation:rise_160ms_var(--ease-out)]"
         >
           <div className="flex h-8 shrink-0 items-center gap-2 border-b border-stroke px-3 text-caption text-faint">
             <span className={clsx(active === -1 && "text-muted")}>
-              {here} {here === 1 ? "match" : "matches"} in this folder
+              {/* Not while the folder is still loading: its entries are [] until they arrive. */}
+              {!loading && `${here} ${here === 1 ? "match" : "matches"} in this folder`}
             </span>
             <span className="flex-1" />
-            {busy && <LoaderCircle size={12} className="animate-spin" />}
+            {showBusy && <LoaderCircle size={12} className="animate-spin" />}
             <span>
               ↑↓ move · ↩ reveal · {glyphs("mod+enter")} open
             </span>
           </div>
-          <div className="min-h-0 overflow-y-auto p-1.5">
+          <div className="min-h-0 overflow-y-auto p-1.5 [scrollbar-gutter:stable]">
             {names.length > 0 && <Heading>In subfolders</Heading>}
             {names.map((h, i) => (
               <button key={h.path} aria-label={`Reveal ${h.rel}`} {...row(i)}>

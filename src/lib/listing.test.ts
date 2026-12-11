@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const listDir = vi.fn();
-vi.mock("./api", () => ({ api: { listDir: (p: string) => listDir(p), gitInfo: async () => null } }));
+vi.mock("./api", () => ({
+  api: { listDir: (p: string) => listDir(p), gitInfo: async () => null },
+  isDir: (e: { targetKind: string }) => e.targetKind === "dir",
+}));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 const { reload, reuseEntries, useListing } = await import("./listing");
@@ -62,11 +65,23 @@ describe("load", () => {
     expect(useStore.getState().renaming).toBe("/d/a");
   });
 
-  it("clears the selection, anchor and rename when the folder fails to load", async () => {
+  it("clears the selection, anchor and rename when a folder with nothing to show fails", async () => {
+    useListing.setState({ path: "/d", all: [], entries: [], error: null, loading: true });
     useStore.setState({ selection: ["/d/a"], anchor: "/d/a", renaming: "/d/a" });
     listDir.mockRejectedValue(new Error("denied"));
     await reload("/d");
     expect(useStore.getState()).toMatchObject({ selection: [], anchor: null, renaming: null });
+    expect(useListing.getState().error).toContain("denied");
+  });
+
+  it("keeps the last listing and selection when a refresh fails", async () => {
+    const a = e("a") as never;
+    useListing.setState({ path: "/d", all: [a], entries: [a], error: null, loading: false });
+    useStore.setState({ selection: ["/d/a"], anchor: "/d/a", renaming: null });
+    listDir.mockRejectedValue(new Error("denied"));
+    await reload("/d");
+    expect(useStore.getState().selection).toEqual(["/d/a"]);
+    expect(useListing.getState()).toMatchObject({ all: [a], entries: [a], loading: false });
     expect(useListing.getState().error).toContain("denied");
   });
 });

@@ -57,7 +57,7 @@ export function Settings() {
         ))}
         <ResetAll />
       </nav>
-      <div key={page} className="min-h-0 flex-1 overflow-y-auto px-8 pb-10">
+      <div key={page} className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 [scrollbar-gutter:stable]">
         <div className="mx-auto max-w-2xl"><Body /></div>
       </div>
     </div>
@@ -326,7 +326,7 @@ function Help() {
   );
 }
 
-const field = "h-7 w-48 rounded-md border border-stroke bg-hover px-2 text-xs text-fg outline-none focus-visible:border-accent/70";
+const field = "h-7 w-48 rounded-md border border-stroke bg-hover px-2 text-xs text-fg outline-none focus-visible:border-focus/70";
 
 const SAMPLE_PLACES = [["Home", House], ["Desktop", Monitor], ["Downloads", Download]] as const;
 const SAMPLE_FILES: [name: string, icon: typeof Folder, meta: string, git?: [string, string]][] = [
@@ -345,8 +345,8 @@ function Sample({ fontSize, density }: { fontSize: number; density: Density }) {
   const px = (n: number) => `${(n * fontSize) / 13}px`;
   const row = rowHeight(density, fontSize);
   return (
-    <div aria-hidden className="sticky top-0 z-10 -mx-2 px-2 pt-5 pb-1 backdrop-blur-xl">
-      <div className="flex overflow-hidden rounded-xl border border-stroke shadow-[inset_0_1px_0_var(--glass-edge)]">
+    <div aria-hidden className="sticky top-0 z-10 -mx-2 px-2 pt-5 pb-1">
+      <div className="flex overflow-hidden rounded-xl border border-stroke inset-shadow-glint">
         <div className="flex w-36 shrink-0 flex-col gap-0.5 p-2" style={{ fontSize: px(13) }}>
           {SAMPLE_PLACES.map(([name, Icon], i) => (
             <div key={name} className={clsx("flex items-center gap-2 rounded-lg border px-2", i === 0 ? "glass-sidebar-active" : "border-transparent text-muted")} style={{ height: row + 4 }}>
@@ -399,7 +399,7 @@ function Group({ title, keys = [], action, children }: { title: string; keys?: K
         <h3 className="text-xs font-semibold text-muted">{title}</h3>
         {action}
       </div>
-      <div className="divide-y divide-stroke rounded-xl border border-stroke bg-hover/30 shadow-[inset_0_1px_0_var(--glass-edge)]">{children}</div>
+      <div className="divide-y divide-stroke rounded-xl border border-stroke bg-hover/30 inset-shadow-glint">{children}</div>
     </section>
   );
 }
@@ -482,7 +482,7 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
           aria-checked={value === k}
           tabIndex={value === k ? 0 : -1}
           onClick={() => onChange(k)}
-          className={clsx("rounded-md px-2.5 py-0.5 text-xs whitespace-nowrap transition-colors", value === k ? "bg-raised text-fg shadow-sm" : "text-muted hover:text-fg")}
+          className={clsx("rounded-md px-2.5 py-0.5 text-xs whitespace-nowrap transition-colors", value === k ? "bg-raised text-fg shadow-raised" : "text-muted hover:text-fg")}
         >
           {options[k]}
         </button>
@@ -520,8 +520,8 @@ function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean
         onChange={(e) => onChange(e.target.checked)}
         className="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer opacity-0"
       />
-      <span aria-hidden="true" className="h-6 w-10 rounded-full border border-stroke bg-raised shadow-inner transition-colors duration-150 peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-card" />
-      <span aria-hidden="true" className="pointer-events-none absolute top-1 left-1 size-4 rounded-full bg-on-accent shadow-sm transition-transform duration-150 peer-checked:translate-x-4" />
+      <span aria-hidden="true" className="h-6 w-10 rounded-full border border-stroke bg-hover transition-colors duration-150 peer-checked:border-accent peer-checked:bg-accent-fill peer-focus-visible:ring-2 peer-focus-visible:ring-focus peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-card" />
+      <span aria-hidden="true" className="pointer-events-none absolute top-1 left-1 size-4 rounded-full bg-on-accent shadow-raised transition-transform duration-150 peer-checked:translate-x-4" />
     </span>
   );
 }
@@ -560,7 +560,7 @@ function Stepper({ value, min, max, step: by, unit, onApply, onDraft }: { value:
             else return;
             e.stopPropagation();
           }}
-          className={clsx("h-7 w-16 rounded-md border border-stroke bg-hover pr-6 pl-2 text-right text-xs text-fg tabular-nums outline-none focus-visible:border-accent/70", !valid && "border-danger text-danger")}
+          className={clsx("h-7 w-16 rounded-md border border-stroke bg-hover pr-6 pl-2 text-right text-xs text-fg tabular-nums outline-none focus-visible:border-focus/70", !valid && "border-danger text-danger")}
         />
         <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-2xs text-muted">{unit}</span>
       </span>

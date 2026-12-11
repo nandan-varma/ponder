@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist, type PersistStorage } from "zustand/middleware";
 import { clampWidth, COLUMNS, DEFAULT_COLUMNS, type ColumnId } from "./columns";
 import type { Sort, SortKey } from "./format";
-import { basename } from "./path";
+import { basename, dirname } from "./path";
 import { recordVisit, type Visits } from "./visits";
 
 export interface Tab {
@@ -27,6 +27,30 @@ export const tagName = (path?: string) => (path?.startsWith(TAG) ? decodeURIComp
 /** What a tab, the window title or a summary calls `path`: Settings, a tag's name, Home or the folder name. */
 export const pathLabel = (path: string, home: string) =>
   isSettings(path) ? "Settings" : (tagName(path) ?? (path === home ? "Home" : basename(path)));
+
+/**
+ * Labels for the tab bar. Folders that share a name (two `src` folders) show their parent
+ * so the tabs stay tellable apart; a clash that survives that gets a number.
+ */
+export function tabLabels(tabs: Tab[], home: string): Map<string, string> {
+  const base = tabs.map((t) => ({ id: t.id, path: t.path, label: pathLabel(t.path, home) }));
+  const labels = base.map((b) => b.label);
+  const distinct = base.map((b) => ({
+    ...b,
+    label: labels.indexOf(b.label) !== labels.lastIndexOf(b.label) ? `${b.label} — ${basename(dirname(b.path))}` : b.label,
+  }));
+  const counts = new Map<string, number>();
+  for (const d of distinct) counts.set(d.label, (counts.get(d.label) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return new Map(
+    distinct.map((d) => {
+      if (counts.get(d.label) === 1) return [d.id, d.label];
+      const n = (seen.get(d.label) ?? 0) + 1;
+      seen.set(d.label, n);
+      return [d.id, `${d.label} (${n})`];
+    }),
+  );
+}
 /** Pseudo-paths have no folder on disk to create in, watch or remember. */
 export const isVirtual = (path?: string) => !!path?.startsWith("ponder://");
 export type SectionId = "pinned" | "places" | "tags" | "recent" | "volumes";
@@ -297,7 +321,7 @@ export const useStore = create<State & Actions>()(
       const patchActive = (patch: Partial<Tab>) =>
         set((s) => ({ tabs: s.tabs.map((t) => (t.id === s.activeId ? { ...t, ...patch } : t)) }));
       const resetSelection = (select?: string) =>
-        set({ selection: select ? [select] : [], anchor: select ?? null, renaming: null, filter: "" });
+        set({ selection: select ? [select] : [], anchor: select ?? null, renaming: null, filter: "", pathEditing: false });
 
       return {
         home: "",

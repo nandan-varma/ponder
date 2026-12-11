@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { useEffect, useRef, type RefObject } from "react";
+import { focusRow } from "../lib/focus";
 import { glyphs } from "../lib/keys";
 
 /** Square ghost button used across the chrome. */
@@ -69,7 +70,7 @@ export function Sheet({ open, onCancel, label, children, className }: { open: bo
         onCancel();
       }}
       className={clsx(
-        "m-auto max-w-[calc(100vw-32px)] rounded-2xl border border-stroke bg-popover p-0 text-fg shadow-2xl backdrop-blur-xl backdrop:bg-black/20 open:[animation:fade_150ms_ease-out]",
+        "m-auto max-w-[calc(100vw-32px)] rounded-2xl border border-stroke bg-popover p-0 text-fg shadow-popover backdrop:bg-scrim open:[animation:fade_150ms_ease-out]",
         className ?? "w-[420px]",
       )}
     >
@@ -84,7 +85,7 @@ export function Button({ primary, className, ...props }: React.ButtonHTMLAttribu
       {...props}
       className={clsx(
         "h-7 rounded-lg px-3 text-xs font-medium transition-colors disabled:opacity-40",
-        primary ? "bg-accent-strong text-on-accent enabled:hover:brightness-110" : "bg-raised text-fg enabled:hover:bg-hover",
+        primary ? "bg-accent-strong text-on-accent enabled:hover:brightness-110" : "bg-hover text-fg enabled:hover:bg-raised",
         className,
       )}
     />
@@ -159,11 +160,7 @@ export function useFollowCursor(
     const focused = scroller.current?.contains(document.activeElement) && document.activeElement?.getAttribute("role") === role;
     scrollTo();
     if (!focused || renaming) return;
-    const frame = requestAnimationFrame(() =>
-      Array.from(scroller.current?.querySelectorAll<HTMLElement>(`[role=${role}]`) ?? [])
-        .find((el) => el.dataset.path === cursor)
-        ?.focus({ preventScroll: true }),
-    );
+    const frame = requestAnimationFrame(() => focusRow(cursor));
     return () => cancelAnimationFrame(frame);
     // Not on every listing refresh: only when the cursor or its position changes.
   }, [cursor, index, renaming]);

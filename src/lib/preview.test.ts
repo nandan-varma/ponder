@@ -8,10 +8,10 @@ describe("preview helpers", () => {
     expect(prettyJson("{oops")).toBe("{oops");
   });
 
-  it("parses quoted CSV and TSV", () => {
-    expect(parseDelimited('a,"b,""c"""\r\n1,2\r\n', ",", 10)).toEqual([["a", 'b,"c"'], ["1", "2"]]);
-    expect(parseDelimited("x\ty\n1\t2", "\t", 1)).toEqual([["x", "y"]]);
-    expect(parseDelimited('"multi\nline",z', ",", 10)).toEqual([["multi\nline", "z"]]);
+  it("parses quoted CSV and TSV", async () => {
+    expect(await parseDelimited('a,"b,""c"""\r\n1,2\r\n', ",", 10)).toEqual([["a", 'b,"c"'], ["1", "2"]]);
+    expect(await parseDelimited("x\ty\n1\t2", "\t", 1)).toEqual([["x", "y"]]);
+    expect(await parseDelimited('"multi\nline",z', ",", 10)).toEqual([["multi\nline", "z"]]);
   });
 
   it("formats hex rows", () => {

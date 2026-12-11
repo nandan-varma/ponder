@@ -3,8 +3,8 @@ import { beforeEach, expect, test, vi } from "vitest";
 const relocate = vi.fn(async (pairs: [string, string][]) => ({ moved: pairs }));
 const trash = vi.fn(async (paths: string[]) => ({ items: paths.map((p): [string, string] => [p, `/T${p}`]) }));
 vi.mock("./api", () => ({ api: { relocate: (p: [string, string][]) => relocate(p), trash: (p: string[]) => trash(p) } }));
-vi.mock("./listing", () => ({ reload: async () => {}, useListing: { getState: () => ({ path: "/d" }) } }));
-vi.mock("./store", () => ({ useStore: { getState: () => ({ select: () => {} }) } }));
+vi.mock("./listing", () => ({ reload: async () => {}, useListing: { getState: () => ({ path: "/d", entries: [] }) } }));
+vi.mock("./store", () => ({ useStore: { getState: () => ({ select: () => {}, selection: [] }) } }));
 vi.mock("./toast", () => ({ toast: () => {} }));
 
 const { record, recordTransfer, step, useJournal, canRedo, canUndo } = await import("./undo");
