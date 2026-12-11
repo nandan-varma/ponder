@@ -4,7 +4,8 @@ Developer-focused file manager for macOS. Tauri 2 + React 19 + TypeScript + Tail
 
 ## Commands
 - `npm run tauri dev` — run the app (Vite on :1420)
-- `npm run check` — tsc, vitest, vite build, cargo fmt/clippy (-D warnings)/test. Must pass before committing.
+- `npm run check` — cargo fmt/clippy (-D warnings)/test (which regenerates `src/lib/bindings`), then tsc, vitest, vite build. Must pass before committing.
+- `src/lib/bindings/` — TypeScript types generated from the Rust IPC types by ts-rs; never edit by hand, and commit what `cargo test` writes. Change the Rust struct instead, then run `cargo test`; CI fails when the committed bindings are stale.
 - `npm run release:check` — verifies package, Tauri, and Cargo versions match, and that the release notes state the minimum macOS.
 
 ## GitHub

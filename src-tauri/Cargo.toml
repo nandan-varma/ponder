@@ -53,6 +53,7 @@ tauri-plugin-log = "2"
 log = "0.4.34"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# Required by tauri::generate_context!, which json!-encodes the config.
 serde_json = "1"
 
 
@@ -66,3 +67,5 @@ strip = true
 
 [dev-dependencies]
 tempfile = "3.27.0"
+# Generates the TypeScript IPC types in ../src/lib/bindings; test-only, so release builds skip it.
+ts-rs = "12.0.1"

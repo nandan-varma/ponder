@@ -1,10 +1,39 @@
-import { ArrowRight, Command, FolderOpen, HardDrive, Search, X } from "lucide-react";
-import { useState } from "react";
-import { openPrivacySettings } from "../lib/api";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { ArrowRight, Check, Command, FolderOpen, HardDrive, Search, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, openPrivacySettings } from "../lib/api";
+import { ignore } from "../lib/log";
 import { useStore } from "../lib/store";
 import { attempt } from "../lib/toast";
 import { Button, Sheet } from "./ui";
 import appIcon from "../../assets/icon.png";
+
+/** Full Disk Access, rechecked whenever the window regains focus (after a trip to System Settings). */
+export function useFullDiskAccess() {
+  const [granted, setGranted] = useState<boolean | null>(null);
+  useEffect(() => {
+    const check = () => void api.fullDiskAccess().then(setGranted, ignore("full disk access check"));
+    check();
+    const off = getCurrentWindow().onFocusChanged(({ payload }) => payload && check());
+    return () => void off.then((f) => f());
+  }, []);
+  return granted;
+}
+
+const ACCESS_STEP = 1;
+
+/** Rendered only on its step, so Full Disk Access is checked while it's on screen, not always. */
+function AccessStep() {
+  const access = useFullDiskAccess();
+  if (access) return <p className="flex items-center gap-2 text-body font-medium text-accent"><Check size={15} /> Full Disk Access is on</p>;
+  return (
+    <div className="flex gap-2">
+      <Button primary onClick={() => void attempt(openPrivacySettings)}>Open Full Disk Access settings</Button>
+      <Button onClick={() => void attempt(relaunch)}>Relaunch Ponder</Button>
+    </div>
+  );
+}
 
 const steps = [
   {
@@ -13,14 +42,14 @@ const steps = [
     description: "Browse your Mac from the sidebar. Open folders with Return, go back with ⌘[, and preview a file with Space.",
   },
   {
+    icon: HardDrive,
+    title: "Give Ponder access to your files",
+    description: "Turn on Ponder under Privacy & Security › Full Disk Access. You do this once; macOS then stops asking about Desktop, Documents, Downloads, drives and other folders. If Ponder isn’t listed, add it with +.",
+  },
+  {
     icon: Search,
     title: "Find what you need",
     description: "Press ⌘F to filter this folder or search through its subfolders. Ponder also understands file types and content.",
-  },
-  {
-    icon: HardDrive,
-    title: "Access to your files",
-    description: "macOS may ask before Ponder opens Desktop, Documents, Downloads, or removable drives. Choose Allow when prompted. Full Disk Access is optional and can be granted later in System Settings.",
   },
   {
     icon: Command,
@@ -50,7 +79,7 @@ export function Onboarding() {
         <h1 id="welcome-title" className="text-2xl font-semibold tracking-tight">{current.title}</h1>
         <p className="mt-3 text-sm leading-6 text-muted">{current.description}</p>
         <div className="mt-3 min-h-10">
-          {step === 2 && <Button onClick={() => void attempt(openPrivacySettings)}>Open Full Disk Access settings</Button>}
+          {step === ACCESS_STEP && <AccessStep />}
         </div>
         <div className="mt-auto flex items-center justify-between gap-4 pt-8">
           <div className="flex gap-1.5" role="img" aria-label={`Step ${step + 1} of ${steps.length}`}>

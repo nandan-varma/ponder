@@ -8,12 +8,14 @@ use serde::Serialize;
 use crate::error::{Error, Result};
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
 pub struct GitInfo {
     pub root: String,
     pub branch: Option<String>,
-    /// Status letter per direct child of the listed directory. A folder takes
-    /// the most significant status of anything beneath it.
-    pub status: HashMap<String, char>,
+    /// Status per direct child of the listed directory. A folder takes the most
+    /// significant status of anything beneath it.
+    pub status: HashMap<String, GitStatus>,
     /// Changed files in the whole repository.
     pub dirty: usize,
     /// Commits ahead of / behind the upstream branch; absent without one.
@@ -21,33 +23,47 @@ pub struct GitInfo {
     pub behind: Option<usize>,
 }
 
-fn letter(s: Status) -> Option<char> {
+/// The most significant change to a path, as the letter its badge shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
+pub enum GitStatus {
+    #[serde(rename = "M")]
+    Modified,
+    #[serde(rename = "A")]
+    Added,
+    #[serde(rename = "D")]
+    Deleted,
+    #[serde(rename = "U")]
+    Conflicted,
+    #[serde(rename = "?")]
+    Untracked,
+}
+
+fn letter(s: Status) -> Option<GitStatus> {
     Some(if s.is_conflicted() {
-        'U'
+        GitStatus::Conflicted
     } else if s.intersects(Status::WT_DELETED | Status::INDEX_DELETED) {
-        'D'
+        GitStatus::Deleted
     } else if s
         .intersects(Status::WT_MODIFIED | Status::INDEX_MODIFIED | Status::WT_TYPECHANGE | Status::INDEX_TYPECHANGE)
     {
-        'M'
-    } else if s.intersects(Status::WT_RENAMED | Status::INDEX_RENAMED) {
-        'R'
+        GitStatus::Modified
     } else if s.contains(Status::INDEX_NEW) {
-        'A'
+        GitStatus::Added
     } else if s.contains(Status::WT_NEW) {
-        '?'
+        GitStatus::Untracked
     } else {
         return None;
     })
 }
 
-fn rank(c: char) -> u8 {
-    match c {
-        'U' => 5,
-        'M' | 'D' | 'R' => 4,
-        'A' => 3,
-        '?' => 2,
-        _ => 1,
+fn rank(s: GitStatus) -> u8 {
+    match s {
+        GitStatus::Conflicted => 5,
+        GitStatus::Modified | GitStatus::Deleted => 4,
+        GitStatus::Added => 3,
+        GitStatus::Untracked => 2,
     }
 }
 
@@ -158,15 +174,17 @@ pub fn discard(paths: &[PathBuf]) -> Result<()> {
     for r in &rels {
         opts.pathspec(r);
     }
-    let workdir = repo.workdir().unwrap_or(Path::new("/"));
+    let workdir = repo.workdir().ok_or_else(|| Error::Msg("Bare repository".into()))?;
     let untracked: Vec<PathBuf> = repo
         .statuses(Some(&mut opts))?
         .iter()
         .filter(|e| e.status().contains(Status::WT_NEW))
         .filter_map(|e| e.path().ok().map(|p| workdir.join(p.trim_end_matches('/'))))
         .collect();
-    if !untracked.is_empty() {
-        crate::fs::trash_items(&untracked)?;
+    if !untracked.is_empty()
+        && let Some(err) = crate::fs::trash_items(&untracked).error
+    {
+        return Err(Error::Msg(err));
     }
     Ok(())
 }
@@ -234,11 +252,11 @@ mod tests {
         idx.write().unwrap();
 
         let root = info(d.path()).unwrap().unwrap();
-        assert_eq!(root.status["src"], 'A');
-        assert_eq!(root.status["README"], '?');
+        assert_eq!(root.status["src"], GitStatus::Added);
+        assert_eq!(root.status["README"], GitStatus::Untracked);
 
         let sub = info(&d.path().join("src")).unwrap().unwrap();
-        assert_eq!(sub.status["a.rs"], 'A');
+        assert_eq!(sub.status["a.rs"], GitStatus::Added);
         assert_eq!(sub.status.len(), 1);
         assert_eq!(sub.dirty, 2);
         assert_eq!(sub.ahead, None);

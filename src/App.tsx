@@ -39,15 +39,18 @@ export default function App() {
   const activePath = useActiveTab()?.path;
   const settingsOpen = isSettings(activePath);
   const [focused, setFocused] = useState(true);
+  const [startError, setStartError] = useState<string | null>(null);
   const dropTarget = useDropTarget();
 
   useEffect(() => {
     // Settings load before the first render, so the window opens with them applied.
-    const unSettings = homeDir().then(async (h) => {
-      const stop = await syncSettingsFile(h).catch((e: unknown) => (toast(`Settings file: ${String(e)}`, "error"), undefined));
-      useStore.getState().init(h);
-      return stop;
-    });
+    const unSettings = homeDir()
+      .then(async (h) => {
+        const stop = await syncSettingsFile(h).catch((e: unknown) => (toast(`Settings file: ${String(e)}`, "error"), undefined));
+        useStore.getState().init(h);
+        return stop;
+      })
+      .catch((e: unknown) => setStartError(String(e)));
     const unFocus = getCurrentWindow().onFocusChanged(({ payload }) => setFocused(payload));
     const unDrop = listenForExternalDrops();
     const unMenu = installMenuBar();
@@ -66,7 +69,14 @@ export default function App() {
   useKeyboard();
   useAppearance();
 
-  if (!ready) return null;
+  if (!ready) {
+    // Without a Home folder there's nothing to list; say so rather than show a blank window.
+    return startError ? (
+      <div className="flex h-full flex-col bg-chrome">
+        <Notice icon={<FolderX size={28} strokeWidth={1.5} />} title="Ponder can’t find your Home folder" detail={startError} />
+      </div>
+    ) : null;
+  }
 
   return (
     // The whole window is glass; the chrome tint is the lightest layer.

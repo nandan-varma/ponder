@@ -12,6 +12,8 @@ use crate::error::{Error, Result};
 const MAX_ENTRIES: usize = 1000;
 
 #[derive(Debug, Serialize, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiveEntry {
     pub name: String,
@@ -20,6 +22,8 @@ pub struct ArchiveEntry {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiveListing {
     pub entries: Vec<ArchiveEntry>,

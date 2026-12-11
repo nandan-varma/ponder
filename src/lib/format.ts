@@ -1,5 +1,5 @@
 import type { Entry } from "./api";
-import { isDir } from "./api";
+import { isApp, isDir } from "./api";
 import { extname } from "./path";
 
 const sizeFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -59,7 +59,7 @@ const KINDS: Record<string, string> = {
 };
 
 export function kindLabel(e: Entry) {
-  if (e.name.endsWith(".app") && isDir(e)) return "Application";
+  if (isApp(e)) return "Application";
   if (isDir(e)) return e.kind === "symlink" ? "Alias" : "Folder";
   const ext = extname(e.name);
   return KINDS[ext] ?? (ext ? `${ext.toUpperCase()} File` : "Document");
@@ -70,6 +70,12 @@ export interface Sort {
   key: SortKey;
   asc: boolean;
 }
+
+/** A column's first sort: text reads A→Z, dates and sizes start at the most recent or largest. */
+export const defaultAsc = (key: SortKey) => key === "name" || key === "kind" || key === "ext";
+
+/** Archives libarchive extracts, shown as an archive in the preview and offered Extract. */
+export const ARCHIVE = /\.(zip|jar|whl|apk|ipa|epub|tar|tgz|tbz2|txz|gz|bz2|xz|7z|rar)$/i;
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 

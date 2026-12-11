@@ -2,12 +2,12 @@ import { downloadDir, desktopDir } from "@tauri-apps/api/path";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { api, isDir, type Entry } from "./api";
+import { api, isApp, isDir, type Entry } from "./api";
 import { useBatchRename } from "./batchRename";
 import { repoRelative } from "./git";
 import { reload, useListing } from "./listing";
-import type { SortKey } from "./format";
-import { basename, dirname } from "./path";
+import { ARCHIVE, defaultAsc, type SortKey } from "./format";
+import { basename, dirname, trashDir } from "./path";
 import { isVirtual, useStore } from "./store";
 import { attempt, toast } from "./toast";
 import { transfer } from "./transfer";
@@ -26,9 +26,6 @@ export interface Command {
   run: () => unknown;
 }
 
-/** Archives the backend's libarchive can extract. */
-const ARCHIVE = /\.(zip|jar|tar|tgz|tbz2|txz|gz|bz2|xz|7z|rar)$/i;
-
 const st = () => useStore.getState();
 const cwd = () => useListing.getState().path;
 /** A real folder is listed (not a tag), so items can be created or pasted into it. */
@@ -42,7 +39,7 @@ const selectedEntries = () => {
 
 /** Folders navigate; files open in their default app. */
 export function open(entry: Pick<Entry, "path" | "targetKind" | "name">) {
-  if (isDir(entry) && !entry.name.endsWith(".app")) return st().navigate(entry.path);
+  if (isDir(entry) && !isApp(entry)) return st().navigate(entry.path);
   st().visit(entry.path, true);
   return attempt(() => openPath(entry.path));
 }
@@ -53,7 +50,7 @@ export function open(entry: Pick<Entry, "path" | "targetKind" | "name">) {
  */
 export function openSelection() {
   const entries = selectedEntries();
-  const folders = entries.filter((e) => isDir(e) && !e.name.endsWith(".app"));
+  const folders = entries.filter((e) => isDir(e) && !isApp(e));
   entries.filter((e) => !folders.includes(e)).forEach((e) => void open(e));
   if (folders.length === 1) st().navigate(folders[0]!.path);
   else folders.forEach((e) => st().newTab(e.path));
@@ -95,41 +92,55 @@ export async function trashSelection() {
   if (!paths.length) return;
   const what = paths.length === 1 ? `“${basename(paths[0]!)}”` : `${paths.length} items`;
   if (st().confirmTrash && !(await api.confirm(`Move ${what} to the Trash?`, "You can undo this with ⌘Z.", "Move to Trash"))) return;
-  const entries = useListing.getState().entries;
-  const last = entries.findIndex((e) => e.path === paths.at(-1));
+  const last = useListing.getState().entries.findIndex((e) => e.path === paths.at(-1));
   const trashed = await attempt(() => api.trash(paths));
   if (!trashed) return;
-  rememberOrigins(paths.map((p, i) => [trashed[i]!, p]));
-  record(paths.length === 1 ? `Trash of “${basename(paths[0]!)}”` : `Trash of ${paths.length} items`, {
-    t: "trash",
-    pairs: paths.map((p, i) => [p, trashed[i]!] as [string, string]).filter(([, t]) => t),
-  });
-  toast(paths.length === 1 ? `Moved “${basename(paths[0]!)}” to Trash` : `Moved ${paths.length} items to Trash`);
+  const n = trashed.items.length;
+  const moved = n === 1 ? `“${basename(trashed.items[0]![0])}”` : `${n} items`;
+  // Items that made it are remembered and journaled even when a later one failed.
+  rememberOrigins(trashed.items.map(([original, inTrash]) => [inTrash, original]));
+  record(`Trash of ${moved}`, { t: "trash", pairs: trashed.items });
+  if (trashed.error) toast(trashed.error, "error");
+  else toast(`Moved ${moved} to Trash`);
+  // Tag views aren't watched, so refresh here before choosing the next cursor.
+  await reload();
+  const rest = useListing.getState().entries.filter((e) => !paths.includes(e.path));
   // Keep the cursor in place, like Finder.
-  const rest = entries.filter((e) => !paths.includes(e.path));
   const next = rest[Math.min(last, rest.length - 1)];
   st().select(next ? [next.path] : []);
 }
 
 /** Keeps where trashed items came from so Put Back can return them, newest 500. */
 function rememberOrigins(pairs: [inTrash: string, original: string][]) {
-  const origins = Object.entries({ ...st().trashOrigins, ...Object.fromEntries(pairs.filter(([t]) => t)) });
-  st().set({ trashOrigins: Object.fromEntries(origins.slice(-500)) });
+  const origins = { ...st().trashOrigins };
+  // A path trashed again goes to the newest end, so the cap drops the oldest origin instead.
+  for (const [p] of pairs) if (p) delete origins[p];
+  const merged = { ...origins, ...Object.fromEntries(pairs.filter(([t]) => t)) };
+  st().set({ trashOrigins: Object.fromEntries(Object.entries(merged).slice(-500)) });
 }
 
-const trashDir = () => `${st().home}/.Trash`;
-const inTrash = () => cwd() === trashDir();
+const inTrash = () => cwd() === trashDir(st().home);
 const returnable = () => selected().filter((p) => st().trashOrigins[p]);
 
 async function putBack() {
   const pairs = returnable().map((p) => [p, st().trashOrigins[p]!] as [string, string]);
-  if ((await attempt(() => api.relocate(pairs))) === undefined) return;
-  record(pairs.length === 1 ? `Put Back of “${basename(pairs[0]![1])}”` : `Put Back of ${pairs.length} items`, { t: "move", pairs });
-  const origins = { ...st().trashOrigins };
-  for (const [p] of pairs) delete origins[p];
-  st().set({ trashOrigins: origins });
-  toast(pairs.length === 1 ? `Put back “${basename(pairs[0]![1])}”` : `Put back ${pairs.length} items`);
-  await reload();
+  if (!pairs.length) return;
+  try {
+    const done = await attempt(() => api.relocate(pairs));
+    if (!done) return;
+    const n = done.moved.length;
+    const what = n === 1 ? `“${basename(done.moved[0]![1])}”` : `${n} items`;
+    // A partial failure still put back the pairs before it: journal those so they can be undone.
+    record(`Put Back of ${what}`, { t: "move", pairs: done.moved });
+    if (done.error) toast(`Put back stopped: ${done.error}`, "error");
+    else toast(n === 1 ? `Put back ${what}` : `Put back ${n} items`);
+    const origins = { ...st().trashOrigins };
+    for (const [p] of done.moved) delete origins[p];
+    st().set({ trashOrigins: origins });
+  } finally {
+    // Reload even on failure: a partial Put Back must not leave the Trash listing stale.
+    await reload();
+  }
 }
 
 async function emptyTrash() {
@@ -182,7 +193,7 @@ async function copyTargets(as: (path: string) => string, noun: string) {
 /** Sorts by `key`; choosing the current key again flips the direction. */
 const sortBy = (key: SortKey) => () => {
   const { sort, set } = st();
-  set({ sort: { key, asc: sort.key === key ? !sort.asc : key === "name" || key === "kind" } });
+  set({ sort: { key, asc: sort.key === key ? !sort.asc : defaultAsc(key) } });
 };
 
 const goTo = (dir: () => Promise<string>) => async () => st().navigate(await dir());
@@ -196,7 +207,7 @@ export const commands: Command[] = [
     title: "Enclosing Folder",
     group: "Go",
     shortcut: "mod+up",
-    enabled: () => cwd() !== "/",
+    enabled: () => inFolder() && cwd() !== "/",
     run: () => st().navigate(dirname(cwd()), cwd()),
   },
   { id: "go.home", title: "Home", group: "Go", shortcut: "mod+shift+h", run: () => st().navigate(st().home) },
@@ -224,6 +235,7 @@ export const commands: Command[] = [
     title: "Pin / Unpin Folder",
     group: "Go",
     shortcut: "mod+shift+=",
+    enabled: inFolder,
     run: () => st().togglePin(selectedEntries().find(isDir)?.path ?? cwd()),
   },
 
@@ -276,7 +288,7 @@ export const commands: Command[] = [
     title: "Duplicate",
     group: "File",
     shortcut: "mod+d",
-    enabled: hasSelection,
+    enabled: () => inFolder() && hasSelection(),
     run: async () => {
       const dest = cwd();
       const done = await transfer(selected(), dest, false);
@@ -289,7 +301,7 @@ export const commands: Command[] = [
     id: "file.compress",
     title: "Compress to ZIP",
     group: "File",
-    enabled: hasSelection,
+    enabled: () => inFolder() && hasSelection(),
     run: async () => {
       const dest = cwd();
       const path = await attempt(() => api.compress(selected(), dest));
@@ -332,6 +344,8 @@ export const commands: Command[] = [
     title: "Get Info",
     group: "File",
     shortcut: "mod+i",
+    // A tag view has no folder of its own, but its selected items are real files.
+    enabled: () => inFolder() || hasSelection(),
     run: () => attempt(() => api.getInfo(selected().length ? selected() : [cwd()])),
   },
   {
@@ -436,17 +450,18 @@ export const commands: Command[] = [
     },
   },
 
-  // Open
-  { id: "open.editor", title: "Open in Editor", group: "Open", shortcut: "mod+shift+o", run: () => openIn(st().editor.trim() || "Visual Studio Code")() },
-  { id: "open.vscode", title: "Open in VS Code", group: "Open", run: openIn("Visual Studio Code") },
-  { id: "open.cursor", title: "Open in Cursor", group: "Open", run: openIn("Cursor") },
-  { id: "open.zed", title: "Open in Zed", group: "Open", run: openIn("Zed") },
-  { id: "open.terminal", title: "Open in Terminal", group: "Open", shortcut: "alt+mod+t", run: () => attempt(() => openPath(cwd(), st().terminalApp.trim() || "Terminal")) },
+  // Open: the folder itself opens only when it's a real one; a selection always can.
+  { id: "open.editor", title: "Open in Editor", group: "Open", shortcut: "mod+shift+o", enabled: () => inFolder() || hasSelection(), run: () => openIn(st().editor.trim() || "Visual Studio Code")() },
+  { id: "open.vscode", title: "Open in VS Code", group: "Open", enabled: () => inFolder() || hasSelection(), run: openIn("Visual Studio Code") },
+  { id: "open.cursor", title: "Open in Cursor", group: "Open", enabled: () => inFolder() || hasSelection(), run: openIn("Cursor") },
+  { id: "open.zed", title: "Open in Zed", group: "Open", enabled: () => inFolder() || hasSelection(), run: openIn("Zed") },
+  { id: "open.terminal", title: "Open in Terminal", group: "Open", shortcut: "alt+mod+t", enabled: inFolder, run: () => attempt(() => openPath(cwd(), st().terminalApp.trim() || "Terminal")) },
   {
     id: "open.finder",
     title: "Reveal in Finder",
     group: "Open",
     shortcut: "alt+mod+r",
+    enabled: () => inFolder() || hasSelection(),
     run: () => attempt(() => revealItemInDir(selected()[0] ?? cwd())),
   },
 

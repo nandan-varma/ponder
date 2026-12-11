@@ -93,13 +93,13 @@ async fn rename(path: String, name: String) -> Result<String> {
 }
 
 #[tauri::command]
-async fn trash(paths: Vec<String>) -> Result<Vec<String>> {
-    blocking(move || fs::trash_items(&self::paths(paths)).map(strings)).await
+async fn trash(paths: Vec<String>) -> Result<fs::Trashed> {
+    blocking(move || Ok(fs::trash_items(&self::paths(paths)))).await
 }
 
 #[tauri::command]
-async fn relocate(pairs: Vec<(String, String)>) -> Result<()> {
-    blocking(move || fs::relocate(&pairs.into_iter().map(|(a, b)| (a.into(), b.into())).collect::<Vec<_>>())).await
+async fn relocate(pairs: Vec<(String, String)>) -> Result<fs::Relocated> {
+    blocking(move || Ok(fs::relocate(&pairs.into_iter().map(|(a, b)| (a.into(), b.into())).collect::<Vec<_>>()))).await
 }
 
 #[tauri::command]
@@ -256,6 +256,17 @@ async fn git_remote_url(path: String) -> Result<Option<String>> {
     blocking(move || git::remote_url(Path::new(&path))).await
 }
 
+/// Whether Ponder has Full Disk Access. The TCC database is readable only with it, and
+/// trying registers Ponder in System Settings' Full Disk Access list.
+#[tauri::command]
+async fn full_disk_access() -> Result<bool> {
+    blocking(|| {
+        let home = dirs::home_dir().ok_or_else(|| Error::Msg("no home directory".into()))?;
+        Ok(std::fs::File::open(home.join("Library/Application Support/com.apple.TCC/TCC.db")).is_ok())
+    })
+    .await
+}
+
 /// Native alert; resolves to whether `action` was chosen.
 #[tauri::command]
 async fn confirm(app: AppHandle, message: String, info: String, action: String, destructive: bool) -> Result<bool> {
@@ -265,22 +276,21 @@ async fn confirm(app: AppHandle, message: String, info: String, action: String, 
 
 /// Streams ranked name hits, then content hits; a newer search cancels this one.
 #[tauri::command]
-async fn search(
+fn search(
     app: AppHandle,
     root: String,
     query: String,
     filters: search::Filters,
     limit: usize,
     on_event: Channel<search::Event>,
-) -> Result<()> {
+) {
+    // Claim the generation before returning, so a slow spawn can't let two searches start
+    // out of order and have the older one win.
     let g = app.state::<search::Search>().next();
-    blocking(move || {
-        search::run(Path::new(&root), &query, &filters, limit, &app.state::<search::Search>(), g, |e| {
-            on_event.send(e).is_ok()
-        });
-        Ok(())
-    })
-    .await
+    tauri::async_runtime::spawn_blocking(move || {
+        let search = app.state::<search::Search>();
+        search::run(Path::new(&root), &query, &filters, limit, &search, g, |e| on_event.send(e).is_ok());
+    });
 }
 
 /// The query was cleared: stop searching rather than finish an unwanted walk.
@@ -377,15 +387,43 @@ async fn drag_icon(app: AppHandle, path: String) -> Result<String> {
     .await
 }
 
-/// Icons for regular files depend only on their extension; folders and bundles
-/// can carry custom icons, so those are cached per path.
+/// Drag icons are one PNG per item key, so older runs' files are dead weight: drop them at startup.
+fn prune_drag_icons(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !(name.starts_with("drag-icon-") && name.ends_with(".png")) {
+            continue;
+        }
+        if let Err(err) = std::fs::remove_file(entry.path()) {
+            log::warn!("couldn't remove stale drag icon {}: {err}", entry.path().display());
+        }
+    }
+}
+
+/// Icons for regular files depend only on their extension unless the file has a custom
+/// icon; folders and bundles can always carry one, so those are cached per path.
 const ICON_CACHE_MAX: usize = 2_048;
 
 fn icon_cache_key(path: &Path, size: u32) -> String {
     match path.extension() {
-        Some(ext) if !path.is_dir() => format!("{size}:.{}", ext.to_string_lossy().to_lowercase()),
+        Some(ext) if !path.is_dir() && !has_custom_icon(path) => {
+            format!("{size}:.{}", ext.to_string_lossy().to_lowercase())
+        }
         _ => format!("{size}:{}", path.display()),
     }
+}
+
+/// Finder's kHasCustomIcon flag, in the big-endian flags word at byte 8 of `com.apple.FinderInfo`.
+fn has_custom_icon(path: &Path) -> bool {
+    let Ok(cpath) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) else { return false };
+    let mut info = [0u8; 32];
+    // SAFETY: valid C strings and a buffer of the stated length.
+    let len = unsafe {
+        libc::getxattr(cpath.as_ptr(), c"com.apple.FinderInfo".as_ptr(), info.as_mut_ptr().cast(), info.len(), 0, 0)
+    };
+    len >= 10 && u16::from_be_bytes([info[8], info[9]]) & 0x0400 != 0
 }
 
 const THUMB_CACHE_MAX: usize = 512;
@@ -497,6 +535,9 @@ pub fn run() {
         .setup(|app| {
             log_panics();
             log::info!("Ponder {} starting", app.package_info().version);
+            if let Ok(dir) = app.path().app_cache_dir() {
+                prune_drag_icons(&dir);
+            }
             macos::init(app.handle());
             if let Some(window) = app.get_webview_window("main")
                 && let Ok(ptr) = window.ns_window()
@@ -546,7 +587,31 @@ pub fn run() {
             drag_icon,
             set_glass_blur,
             confirm,
+            full_disk_access,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_file_icons_are_cached_per_path() {
+        let d = tempfile::tempdir().unwrap();
+        let (plain, custom) = (d.path().join("a.txt"), d.path().join("b.txt"));
+        std::fs::write(&plain, "").unwrap();
+        std::fs::write(&custom, "").unwrap();
+        let mut info = [0u8; 32];
+        info[8] = 0x04;
+        let c = std::ffi::CString::new(custom.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: valid C strings and a buffer of the stated length.
+        let set = unsafe {
+            libc::setxattr(c.as_ptr(), c"com.apple.FinderInfo".as_ptr(), info.as_ptr().cast(), info.len(), 0, 0)
+        };
+        assert_eq!(set, 0);
+        assert_eq!(icon_cache_key(&plain, 32), "32:.txt");
+        assert_eq!(icon_cache_key(&custom, 32), format!("32:{}", custom.display()));
+    }
 }

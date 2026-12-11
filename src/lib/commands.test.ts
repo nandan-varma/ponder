@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commands, openSelection } from "./commands";
+import { command, commands, openSelection } from "./commands";
 import { useListing } from "./listing";
 import { useStore } from "./store";
 
@@ -7,6 +7,20 @@ describe("commands", () => {
   it("never bind one shortcut twice", () => {
     const keys = commands.flatMap((c) => [c.shortcut, ...(c.alt ?? [])]).filter(Boolean);
     expect(keys.length).toBe(new Set(keys).size);
+  });
+});
+
+describe("folder-scoped commands", () => {
+  it("are disabled in a virtual view and enabled in a real folder", () => {
+    useStore.setState({ selection: [] });
+    useListing.setState({ path: "ponder://tag/Red", entries: [] });
+    for (const id of ["go.up", "go.pin", "file.duplicate", "file.compress", "file.info", "open.editor", "open.terminal", "open.finder"]) {
+      expect(command(id).enabled?.(), id).toBe(false);
+    }
+    useListing.setState({ path: "/d", entries: [] });
+    for (const id of ["go.up", "go.pin", "file.info", "open.editor", "open.terminal", "open.finder"]) {
+      expect(command(id).enabled?.(), id).toBe(true);
+    }
   });
 });
 

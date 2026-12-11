@@ -80,6 +80,15 @@ describe("tabs", () => {
     expect(paths()).toEqual(["/b", "/c", "/a"]);
   });
 
+  test("navigating to the current path only moves the selection", () => {
+    reset("/a");
+    useStore.getState().navigate("/a", "/a/b");
+    expect(useStore.getState().tabs[0]).toMatchObject({ path: "/a", back: [], forward: [] });
+    expect(useStore.getState().selection).toEqual(["/a/b"]);
+    useStore.getState().navigate("/a");
+    expect(useStore.getState().selection).toEqual(["/a/b"]);
+  });
+
   test("go jumps several history entries", () => {
     reset("/");
     const { navigate, go } = useStore.getState();

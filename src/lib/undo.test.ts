@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 
-const relocate = vi.fn(async (_pairs: [string, string][]) => {});
-const trash = vi.fn(async (paths: string[]) => paths.map((p) => `/T${p}`));
+const relocate = vi.fn(async (pairs: [string, string][]) => ({ moved: pairs }));
+const trash = vi.fn(async (paths: string[]) => ({ items: paths.map((p): [string, string] => [p, `/T${p}`]) }));
 vi.mock("./api", () => ({ api: { relocate: (p: [string, string][]) => relocate(p), trash: (p: string[]) => trash(p) } }));
 vi.mock("./listing", () => ({ reload: async () => {}, useListing: { getState: () => ({ path: "/d" }) } }));
 vi.mock("./store", () => ({ useStore: { getState: () => ({ select: () => {} }) } }));
@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 
 test("undoing a move moves items back in reverse order; redo replays it", async () => {
-  recordTransfer({ sources: ["/a/x", "/a/y"], created: ["/d/x", "/d/y"], replaced: [] }, true);
+  recordTransfer({ sources: ["/a/x", "/a/y"], created: ["/d/x", "/d/y"], replaced: [], cancelled: false, error: null }, true);
   await step(true);
   expect(relocate.mock.calls.slice(-2).map(([pairs]) => pairs)).toEqual([[["/d/y", "/a/y"]], [["/d/x", "/a/x"]]]);
   expect(canUndo()).toBe(false);
@@ -26,7 +26,7 @@ test("undoing a move moves items back in reverse order; redo replays it", async 
 });
 
 test("undoing a replacing copy trashes the copy, then puts the replaced item back", async () => {
-  recordTransfer({ sources: ["/a/f"], created: ["/d/f"], replaced: [["/d/f", "/T1"]] }, false);
+  recordTransfer({ sources: ["/a/f"], created: ["/d/f"], replaced: [["/d/f", "/T1"]], cancelled: false, error: null }, false);
   await step(true);
   expect(trash).toHaveBeenCalledWith(["/d/f"]);
   expect(relocate).toHaveBeenLastCalledWith([["/T1", "/d/f"]]);
@@ -50,7 +50,7 @@ test("redoing a trash tracks the new Trash location", async () => {
 });
 
 test("moves into the same folder and empty ops aren't journaled; new ops clear redo", async () => {
-  recordTransfer({ sources: ["/d/x"], created: ["/d/x"], replaced: [] }, true);
+  recordTransfer({ sources: ["/d/x"], created: ["/d/x"], replaced: [], cancelled: false, error: null }, true);
   expect(canUndo()).toBe(false);
   record("A", { t: "create", paths: ["/d/a"] });
   await step(true);
@@ -78,7 +78,7 @@ test("a second press while an undo runs doesn't replay the same op", async () =>
 
 test("a partial undo keeps completed and remaining moves on opposite stacks", async () => {
   record("A", { t: "move", pairs: [["/a", "/b"], ["/c", "/d"]] });
-  relocate.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("exists"));
+  relocate.mockResolvedValueOnce({ moved: [["/d", "/c"]] }).mockRejectedValueOnce(new Error("exists"));
   await step(true);
   expect(canUndo()).toBe(true);
   expect(canRedo()).toBe(true);

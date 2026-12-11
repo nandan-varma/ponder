@@ -13,9 +13,9 @@ import { toast } from "./toast";
 export type Step =
   | { t: "move"; pairs: [from: string, to: string][] }
   | { t: "trash"; pairs: [original: string, inTrash: string][] }
-  | { t: "create"; paths: string[]; trashed?: string[] };
+  | { t: "create"; paths: string[]; trashed?: [original: string, inTrash: string][] };
 
-export interface Op {
+interface Op {
   label: string;
   steps: Step[];
 }
@@ -49,24 +49,31 @@ async function apply(step: Step, undo: boolean): Promise<string[]> {
   switch (step.t) {
     case "move": {
       const pairs = undo ? flip(step.pairs) : step.pairs;
-      await api.relocate(pairs);
-      return pairs.map(([, to]) => to);
+      const done = await api.relocate(pairs);
+      if (done.error) throw new Error(done.error);
+      return done.moved.map(([, to]) => to);
     }
     case "trash": {
       if (undo) {
-        await api.relocate(flip(step.pairs));
+        const done = await api.relocate(flip(step.pairs));
+        if (done.error) throw new Error(done.error);
         return step.pairs.map(([orig]) => orig);
       }
-      const originals = step.pairs.map(([orig]) => orig);
-      step.pairs = zip(originals, await api.trash(originals));
+      const out = await api.trash(step.pairs.map(([orig]) => orig));
+      // Remember where each item that made it landed; a later failure leaves the rest for a retry.
+      step.pairs = out.items;
+      if (out.error) throw new Error(out.error);
       return [];
     }
     case "create": {
       if (undo) {
-        step.trashed = await api.trash(step.paths);
+        const out = await api.trash(step.paths);
+        step.trashed = out.items;
+        if (out.error) throw new Error(out.error);
         return [];
       }
-      await api.relocate(zip(step.trashed ?? [], step.paths));
+      const done = await api.relocate((step.trashed ?? []).map(([path, at]) => [at, path]));
+      if (done.error) throw new Error(done.error);
       return step.paths;
     }
   }
@@ -76,7 +83,7 @@ export const canUndo = () => useJournal.getState().done.length > 0;
 export const canRedo = () => useJournal.getState().undone.length > 0;
 
 function units(s: Step): Step[] {
-  if (s.t === "create") return s.paths.map((path, i) => ({ t: "create", paths: [path], trashed: s.trashed?.[i] ? [s.trashed[i]!] : undefined }));
+  if (s.t === "create") return s.paths.map((path) => ({ t: "create", paths: [path], trashed: s.trashed?.filter(([p]) => p === path) }));
   return s.pairs.map((pair) => ({ t: s.t, pairs: [pair] }));
 }
 

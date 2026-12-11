@@ -359,7 +359,12 @@ export const useStore = create<State & Actions>()(
         },
         navigate(path, select) {
           const tab = active();
-          if (!tab || tab.path === path) return;
+          if (!tab) return;
+          if (tab.path === path) {
+            // Already here (a search result in this folder): just move the cursor.
+            if (select) get().select([select]);
+            return;
+          }
           patchActive({ path, back: [...tab.back, tab.path], forward: [] });
           resetSelection(select);
           if (!isVirtual(path)) get().visit(path);
@@ -372,7 +377,7 @@ export const useStore = create<State & Actions>()(
         },
         newTab(path) {
           const here = active()?.path;
-          const fallback = get().newTabFolder === "home" || isSettings(here) ? get().home : here;
+          const fallback = get().newTabFolder === "home" || isVirtual(here) ? get().home : here;
           const tab = newTab(path ?? fallback ?? get().home);
           set((s) => ({ tabs: [...s.tabs, tab], activeId: tab.id }));
           resetSelection();

@@ -3,7 +3,7 @@ import type { SortKey } from "./format";
 /** Optional list-view columns; Name is always present and takes the remaining width. */
 export type ColumnId = "modified" | "created" | "size" | "kind" | "ext" | "git";
 
-export interface ColumnDef {
+interface ColumnDef {
   id: ColumnId;
   label: string;
   /** Unset for columns that can't be sorted from the list alone. */

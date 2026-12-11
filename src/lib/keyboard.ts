@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
-import type { Entry } from "./api";
+import type { Entry, PanelKey } from "./api";
 import { commands, quickLook, runFromMenu, runFromKey, type Command } from "./commands";
 import { matches } from "./keys";
 import { useListing } from "./listing";
@@ -50,13 +50,7 @@ function typeSelect(char: string) {
   if (hit) useStore.getState().select([hit.path]);
 }
 
-export interface PanelKey {
-  key: string;
-  shift: boolean;
-  meta: boolean;
-  alt: boolean;
-  ctrl: boolean;
-}
+export type { PanelKey };
 
 /** A key the Quick Look panel forwarded, as the keydown the webview would have seen. */
 export function panelKeyEvent(k: PanelKey) {
@@ -84,6 +78,10 @@ export const modalOpen = () => document.querySelector("dialog[open]") !== null;
 export const isEditable = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, .xterm") !== null);
 
+/** Focus is on a control that activates itself on Space or Enter; the webview should handle the key. */
+const isActivatable = (t: EventTarget | null) =>
+  t instanceof HTMLElement && t.closest('button, a[href], [role="button"], [role="tab"]') !== null;
+
 /** The Settings tab has no files: only app and window commands apply there. */
 export const settingsActive = () => {
   const s = useStore.getState();
@@ -98,7 +96,9 @@ export function useKeyboard() {
       if (e.isComposing || s.renaming || isEditable(e.target) || modalOpen()) return;
 
       const cmd = commands.find((c) => [c.shortcut, ...(c.alt ?? [])].some((k) => k && matches(e, k)));
-      if (cmd && !blockedInSettings(cmd)) {
+      // Space and Enter belong to a focused button or link, not to the file list.
+      const activates = (e.key === " " || e.key === "Enter") && isActivatable(e.target);
+      if (cmd && !activates && !blockedInSettings(cmd)) {
         e.preventDefault();
         return runFromKey(cmd);
       }
@@ -130,9 +130,11 @@ export function useKeyboard() {
     const unPanel = listen<PanelKey>("quicklook-key", ({ payload }) => onKey(panelKeyEvent(payload)));
 
     // Edit ▸ Cut/Copy/Paste are native items: in text fields they edit text,
-    // elsewhere the webview raises these events and they act on files.
+    // elsewhere the webview raises these events and they act on files. A text
+    // selection (such as a snippet in the preview) is left alone.
     const clip = (id: string) => (e: ClipboardEvent) => {
       if (isEditable(e.target)) return;
+      if ((id === "edit.copy" || id === "edit.cut") && !(window.getSelection()?.isCollapsed ?? true)) return;
       e.preventDefault();
       runFromMenu(id);
     };

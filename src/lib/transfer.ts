@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api, type CopyProgress, type Resolve } from "./api";
+import { ignore } from "./log";
 import { attempt, toast } from "./toast";
 import { recordTransfer } from "./undo";
 
@@ -26,7 +27,7 @@ export function cancelCopy() {
   const copy = useCopyProgress.getState();
   if (!copy || copy.cancelling) return;
   useCopyProgress.setState({ ...copy, cancelling: true });
-  void api.cancelTransfer(copy.id);
+  void api.cancelTransfer(copy.id).catch(ignore("cancel transfer"));
 }
 
 const ask = (source: string, dest: string, remaining: number) =>

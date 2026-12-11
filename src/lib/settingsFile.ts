@@ -8,7 +8,7 @@ import { toast } from "./toast";
  * User settings live in `~/.ponder/settings.json`: readable, diffable, easy to sync with dotfiles.
  * Changes in the app are written back; edits made by hand apply live.
  */
-export const settingsDir = (home: string) => join(home, ".ponder");
+const settingsDir = (home: string) => join(home, ".ponder");
 export const settingsPath = (home: string) => join(settingsDir(home), "settings.json");
 
 type Settings = Record<(typeof SETTINGS_KEYS)[number], unknown>;
@@ -50,15 +50,24 @@ export async function syncSettingsFile(home: string) {
     written = text;
     void writeTextFile(path, text).catch((e: unknown) => toast(String(e), "error"));
   };
+  // Leaving the page mid-debounce must still write the last edit.
+  const flush = () => {
+    clearTimeout(timer);
+    save();
+  };
+  window.addEventListener("pagehide", flush);
   save();
-  // Sliders change settings at input rate; write once they rest.
-  const unsub = useStore.subscribe(() => {
+  // Sliders change settings at input rate; write once they rest. Session changes
+  // (selection, listing, tabs) never need a write.
+  const unsub = useStore.subscribe((s, prev) => {
+    if (SETTINGS_KEYS.every((k) => s[k] === prev[k])) return;
     clearTimeout(timer);
     timer = setTimeout(save, 300);
   });
   const unwatch = await watch(path, () => void apply().catch(ignore("reload settings.json")), { delayMs: 200 });
   return () => {
     unsub();
+    window.removeEventListener("pagehide", flush);
     unwatch();
   };
 }

@@ -1,7 +1,27 @@
 import { Channel, convertFileSrc, invoke as tauriInvoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { log } from "./log";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { Filters } from "./query";
+import type { Anchor } from "./bindings/Anchor";
+import type { App } from "./bindings/App";
+import type { ArchiveEntry } from "./bindings/ArchiveEntry";
+import type { ArchiveListing } from "./bindings/ArchiveListing";
+import type { CopyProgress } from "./bindings/CopyProgress";
+import type { Entry } from "./bindings/Entry";
+import type { Event as SearchEvent } from "./bindings/Event";
+import type { Filters } from "./bindings/Filters";
+import type { GitInfo } from "./bindings/GitInfo";
+import type { GitStatus } from "./bindings/GitStatus";
+import type { Hit } from "./bindings/Hit";
+import type { Kind } from "./bindings/Kind";
+import type { LineHit } from "./bindings/LineHit";
+import type { PanelKey } from "./bindings/PanelKey";
+import type { Place } from "./bindings/Place";
+import type { Relocated } from "./bindings/Relocated";
+import type { Resolve } from "./bindings/Resolve";
+import type { Tag } from "./bindings/Tag";
+import type { TextPreview } from "./bindings/TextPreview";
+import type { Transferred } from "./bindings/Transferred";
+import type { Trashed } from "./bindings/Trashed";
 
 /** Every command goes through here, so each failure is logged with the command that raised it. */
 function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
@@ -11,105 +31,34 @@ function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
   });
 }
 
-export type Kind = "dir" | "file" | "symlink";
-
-export interface Entry {
-  name: string;
-  path: string;
-  kind: Kind;
-  targetKind: Kind;
-  size: number;
-  modified: number;
-  created: number;
-  hidden: boolean;
-  /** Finder tags; absent when untagged. */
-  tags?: Tag[];
-}
-
-export interface Tag {
-  name: string;
-  /** Finder label color: 0 none, 1 gray, 2 green, 3 purple, 4 blue, 5 yellow, 6 red, 7 orange. */
-  color: number;
-}
-
-export interface Place {
-  name: string;
-  path: string;
-  icon: string;
-  ejectable: boolean;
-}
-
-export interface GitInfo {
-  root: string;
-  branch: string | null;
-  status: Record<string, GitStatus>;
-  /** Changed files in the whole repository. */
-  dirty: number;
-  /** Commits ahead of / behind upstream; null without one. */
-  ahead: number | null;
-  behind: number | null;
-}
-
-export type GitStatus = "M" | "A" | "D" | "R" | "U" | "?";
-
-export interface Hit {
-  path: string;
-  rel: string;
-  isDir: boolean;
-  /** Fuzzy score plus type/depth/recency priors (see `rank.rs`). */
-  score: number;
-  indices: number[];
-}
-
-export interface LineHit {
-  path: string;
-  rel: string;
-  line: number;
-  text: string;
-}
-
-/** Names batches replace the previous one; content batches append. */
-export type SearchEvent =
-  | { kind: "names"; hits: Hit[]; done: boolean }
-  | { kind: "content"; hits: LineHit[] }
-  | { kind: "done" };
-
-export interface TextPreview {
-  text: string;
-  truncated: boolean;
-}
-
-export interface ArchiveListing {
-  entries: { name: string; size: number; isDir: boolean }[];
-  truncated: boolean;
-}
-
-export interface App {
-  name: string;
-  path: string;
-}
-
-/** How to settle a name already taken in the destination. */
-export type Resolve = "replace" | "keep" | "skip";
-
-export interface Transferred {
-  /** Sources transferred, aligned with `created`. */
-  sources: string[];
-  created: string[];
-  /** Replaced items and where they went in the Trash. */
-  replaced: [string, string][];
-  cancelled?: boolean;
-  /** A later item failed after `created` items had already completed. */
-  error?: string;
-}
-
-export interface CopyProgress {
-  copied: number;
-  total: number;
-  current: string;
-}
+/** IPC payloads, generated from the Rust structs by ts-rs; `cargo test` regenerates them. */
+export type {
+  Anchor,
+  App,
+  ArchiveEntry,
+  ArchiveListing,
+  CopyProgress,
+  Entry,
+  Filters,
+  GitInfo,
+  GitStatus,
+  Hit,
+  Kind,
+  LineHit,
+  PanelKey,
+  Place,
+  Relocated,
+  Resolve,
+  SearchEvent,
+  Tag,
+  TextPreview,
+  Transferred,
+  Trashed,
+};
 
 export const isDir = (e: Pick<Entry, "targetKind">) => e.targetKind === "dir";
+/** A macOS application bundle: a folder that opens as an app, so it's never browsed into. */
+export const isApp = (e: Pick<Entry, "name" | "targetKind">) => isDir(e) && e.name.endsWith(".app");
 
 export const api = {
   places: () => invoke<[Place[], Place[]]>("places"),
@@ -119,10 +68,10 @@ export const api = {
   createDir: (parent: string, name = "untitled folder") => invoke<string>("create_dir", { parent, name }),
   createFile: (parent: string, name = "untitled.txt") => invoke<string>("create_file", { parent, name }),
   rename: (path: string, name: string) => invoke<string>("rename", { path, name }),
-  /** Resolves to where each item landed in the Trash (in order). */
-  trash: (paths: string[]) => invoke<string[]>("trash", { paths }),
-  /** Moves each `[from, to]` to exactly `to`; fails rather than overwrite. */
-  relocate: (pairs: [string, string][]) => invoke<void>("relocate", { pairs }),
+  /** Moves items to the Trash, resolving to where each landed even when a later one fails. */
+  trash: (paths: string[]) => invoke<Trashed>("trash", { paths }),
+  /** Moves each `[from, to]` to exactly `to`; never overwrites. */
+  relocate: (pairs: [string, string][]) => invoke<Relocated>("relocate", { pairs }),
   /** Sources whose name is already taken in `dest`. */
   conflicts: (paths: string[], dest: string) => invoke<string[]>("conflicts", { paths, dest }),
   /** Copies (or moves) into `dest`; collisions not in `resolutions` keep both. */
@@ -166,10 +115,10 @@ export const api = {
   cancelSearch: () => invoke<void>("cancel_search"),
   watch: (path: string) => invoke<void>("watch", { path }),
   /** Resolves to whether the panel is visible afterwards. */
-  quickLook: (paths: string[], frames: ({ x: number; y: number; width: number; height: number } | null)[], index: number, action: "toggle" | "update" | "close") =>
+  quickLook: (paths: string[], frames: (Anchor | null)[], index: number, action: "toggle" | "update" | "close") =>
     invoke<boolean>("quick_look", { paths, frames, index, action }),
   /** Shows the system Share menu below `anchor` (window coordinates, CSS px). */
-  share: (paths: string[], anchor: { x: number; y: number; width: number; height: number }) =>
+  share: (paths: string[], anchor: Anchor) =>
     invoke<void>("share", { paths, anchor }),
   /** Apps that can open `path`, default first. */
   openWithApps: (path: string) => invoke<App[]>("open_with_apps", { path }),
@@ -177,6 +126,7 @@ export const api = {
   pasteboardRead: () => invoke<string[]>("pasteboard_read"),
   dragIcon: (path: string) => invoke<string>("drag_icon", { path }),
   setGlassBlur: (radius: number) => invoke<void>("set_glass_blur", { radius }),
+  fullDiskAccess: () => invoke<boolean>("full_disk_access"),
 };
 
 export const iconUrl = (path: string, size = 32) =>

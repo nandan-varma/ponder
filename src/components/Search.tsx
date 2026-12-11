@@ -51,9 +51,11 @@ export function SearchField() {
     setNames([]);
     setLines([]);
     // Debounced so fast typing doesn't start a walk per keystroke; the backend cancels superseded runs.
+    let started = false;
     const t = setTimeout(() => {
       let found: LineHit[] = [];
       setLines([]);
+      started = true;
       api
         .search(root, q, { ...filters, hidden: showHidden, contents: useStore.getState().searchContents }, (e) => {
           if (!live) return;
@@ -67,6 +69,8 @@ export function SearchField() {
     return () => {
       live = false;
       clearTimeout(t);
+      // A walk still running for the old query or folder is wasted work.
+      if (started) void api.cancelSearch().catch(ignore("cancel search"));
     };
   }, [root, query, showHidden]);
 

@@ -7,6 +7,9 @@ export const dirname = (p: string) => {
 
 export const join = (dir: string, name: string) => (dir.endsWith("/") ? dir + name : `${dir}/${name}`);
 
+/** The user's Trash: a plain folder of the home directory, listed and emptied like any other. */
+export const trashDir = (home: string) => join(home, ".Trash");
+
 /** Ancestors from root to `p` inclusive: `/a/b` → `["/", "/a", "/a/b"]`. */
 export const ancestors = (p: string) => {
   const parts = p.split("/").filter(Boolean);

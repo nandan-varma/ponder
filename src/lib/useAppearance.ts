@@ -9,7 +9,7 @@ export function useAppearance() {
   const appearance = useStore((s) => s.appearance);
   const blur = useStore((s) => s.blur);
   const tint = useStore((s) => s.tint);
-  useEffect(() => void getCurrentWindow().setTheme(appearance === "system" ? null : appearance), [appearance]);
+  useEffect(() => void getCurrentWindow().setTheme(appearance === "system" ? null : appearance).catch(ignore("set theme")), [appearance]);
   useEffect(() => void api.setGlassBlur(blur).catch(ignore("glass blur")), [blur]);
   const density = useStore((s) => s.density);
   const fontSize = useStore((s) => s.fontSize);

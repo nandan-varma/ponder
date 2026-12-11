@@ -12,6 +12,8 @@ use crate::error::{Error, Result};
 const XATTR: &std::ffi::CStr = c"com.apple.metadata:_kMDItemUserTags";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
 pub struct Tag {
     pub name: String,
     /// Finder's label color: 0 none, 1 gray, 2 green, 3 purple, 4 blue, 5 yellow, 6 red, 7 orange.

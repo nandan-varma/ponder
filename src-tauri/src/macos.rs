@@ -13,7 +13,7 @@ use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSAutoresizingMaskOptions, NSBitmapImageFileType,
     NSBitmapImageRep, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSImage, NSMenu,
     NSMenuDidAddItemNotification, NSMenuDidBeginTrackingNotification, NSPasteboard, NSPasteboardTypeFileURL,
-    NSPasteboardWriting, NSSharingServicePicker, NSTitlebarSeparatorStyle, NSVisualEffectBlendingMode,
+    NSPasteboardWriting, NSSharingServicePicker, NSTitlebarSeparatorStyle, NSView, NSVisualEffectBlendingMode,
     NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowOrderingMode,
     NSWorkspace,
 };
@@ -31,6 +31,8 @@ use tauri::{AppHandle, Emitter};
 
 /// A key pressed while the Quick Look panel is key, replayed in the webview.
 #[derive(Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
 pub struct PanelKey {
     key: String,
     shift: bool,
@@ -246,12 +248,17 @@ pub enum QuickLook {
     Close,
 }
 
-/// Converts a webview rect (CSS pixels, origin top-left) to screen coordinates.
-fn to_screen(window: &NSWindow, a: &Anchor) -> Option<NSRect> {
-    let view = window.contentView()?;
+/// A webview rect (CSS pixels, origin top-left) in `view`'s coordinates. The webview fills
+/// the content view, whose y axis points up unless flipped.
+fn view_rect(view: &NSView, a: &Anchor) -> NSRect {
     let y = if view.isFlipped() { a.y } else { view.bounds().size.height - a.y - a.height };
-    let rect = NSRect::new(NSPoint::new(a.x, y), NSSize::new(a.width, a.height));
-    Some(window.convertRectToScreen(view.convertRect_toView(rect, None)))
+    NSRect::new(NSPoint::new(a.x, y), NSSize::new(a.width, a.height))
+}
+
+/// Converts a webview rect to screen coordinates.
+fn to_screen(window: &NSWindow, anchor: &Anchor) -> Option<NSRect> {
+    let view = window.contentView()?;
+    Some(window.convertRectToScreen(view.convertRect_toView(view_rect(&view, anchor), None)))
 }
 
 /// Must run on the main thread. The panel becomes key when shown; keys it doesn't
@@ -304,6 +311,8 @@ thread_local! {
 
 /// A rect in the webview's coordinates: CSS pixels, origin top-left.
 #[derive(serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
 pub struct Anchor {
     x: f64,
     y: f64,
@@ -319,14 +328,13 @@ pub fn share(window: &NSWindow, paths: &[String], anchor: Anchor) {
     // SAFETY: NSSharingServicePicker takes an untyped array of shareable objects; NSURL is one.
     let items = unsafe { &*(&*items as *const NSArray<NSURL>).cast::<NSArray<AnyObject>>() };
     let picker = unsafe { NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), items) };
-    // The webview fills the content view; AppKit's y axis points up unless flipped.
-    let y = if view.isFlipped() { anchor.y } else { view.bounds().size.height - anchor.y - anchor.height };
-    let rect = NSRect::new(NSPoint::new(anchor.x, y), NSSize::new(anchor.width, anchor.height));
-    picker.showRelativeToRect_ofView_preferredEdge(rect, &view, NSRectEdge::MinY);
+    picker.showRelativeToRect_ofView_preferredEdge(view_rect(&view, &anchor), &view, NSRectEdge::MinY);
     PICKER.with_borrow_mut(|slot| *slot = Some(picker));
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
 pub struct App {
     name: String,
     path: String,

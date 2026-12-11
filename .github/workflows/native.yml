@@ -40,6 +40,11 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
+      # `cargo test` regenerates the bindings; any diff means the committed output is stale.
+      - name: TypeScript bindings are current
+        run: |
+          git add --intent-to-add src/lib/bindings
+          git diff --exit-code -- src/lib/bindings
 
   advisories:
     runs-on: ubuntu-latest

@@ -44,7 +44,7 @@ const visible = (all: Entry[]) => {
  * One run of `fn` per key at a time; calls during a run share a single follow-up run, so
  * bursts coalesce while each caller still gets a result from a run that began after its call.
  */
-export function coalesced<T>(fn: (key: string) => Promise<T>) {
+function coalesced<T>(fn: (key: string) => Promise<T>) {
   const slots = new Map<string, { run: Promise<T>; again?: Promise<T> }>();
   const start = (key: string) => {
     const slot: { run: Promise<T>; again?: Promise<T> } = {
@@ -95,8 +95,10 @@ async function load(path: string) {
     }
     // Drop selected and cut paths here that no longer exist (deleted or renamed elsewhere).
     const names = new Set(all.map((e) => e.path));
-    const { selection, select, cut, set } = useStore.getState();
+    const { selection, select, cut, renaming, set } = useStore.getState();
     if (selection.some((p) => !names.has(p))) select(selection.filter((p) => names.has(p)));
+    // A row being renamed is gone (deleted, or a tag view that dropped it): release the keyboard.
+    if (renaming && !names.has(renaming)) set({ renaming: null });
     const gone = (p: string) => dirname(p) === path && !names.has(p);
     if (cut?.some(gone)) {
       const kept = cut.filter((p) => !gone(p));
@@ -105,6 +107,7 @@ async function load(path: string) {
   } catch (e) {
     if (useListing.getState().path === path) {
       useListing.setState({ all: [], entries: [], git: null, error: String(e), loading: false });
+      useStore.getState().set({ selection: [], anchor: null, renaming: null });
     }
   }
   const info = await git;

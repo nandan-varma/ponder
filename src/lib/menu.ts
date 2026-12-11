@@ -19,6 +19,7 @@ import { tagLabels } from "./tags";
 import { command, commands, run, runFromMenu, toggleTag, type Command } from "./commands";
 import { blockedInSettings, isEditable, modalOpen } from "./keyboard";
 import { useListing } from "./listing";
+import { trashDir } from "./path";
 import { useStore } from "./store";
 import { attempt, toast } from "./toast";
 import { useJournal } from "./undo";
@@ -93,7 +94,7 @@ export async function showContextMenu(onItem: boolean) {
         item("view.terminal", "Toggle Built-in Terminal"),
         sep,
         item("view.hidden"),
-        ...(useListing.getState().path === `${useStore.getState().home}/.Trash` ? [sep, item("file.emptyTrash")] : []),
+        ...(useListing.getState().path === trashDir(useStore.getState().home) ? [sep, item("file.emptyTrash")] : []),
         ...gitItems(),
       ];
   await popupMenu(items);

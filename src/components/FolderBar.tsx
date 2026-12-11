@@ -6,7 +6,7 @@ import { glyphs } from "../lib/keys";
 import { useListing } from "../lib/listing";
 import { ancestors, basename, completePath, dirname, tildify, untildify } from "../lib/path";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { api, isDir } from "../lib/api";
+import { api, isApp, isDir } from "../lib/api";
 import { popupMenu, type Item } from "../lib/menu";
 import { attempt, toast } from "../lib/toast";
 import { tagName, useActiveTab, useStore } from "../lib/store";
@@ -162,7 +162,7 @@ async function foldersMenu(dir: string, anchor: HTMLElement) {
   if (!entries) return;
   const { showHidden, navigate } = useStore.getState();
   const dirs = entries
-    .filter((e) => isDir(e) && !e.name.endsWith(".app") && (showHidden || !e.hidden))
+    .filter((e) => isDir(e) && !isApp(e) && (showHidden || !e.hidden))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }))
     .slice(0, 300);
   const items: Item[] = dirs.length

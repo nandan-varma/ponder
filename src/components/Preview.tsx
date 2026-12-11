@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { run } from "../lib/commands";
 import { IconButton, Splitter } from "./ui";
 import { assetUrl, api, isDir, type ArchiveListing, type Entry, type TextPreview } from "../lib/api";
-import { formatDate, formatSize, kindLabel } from "../lib/format";
+import { ARCHIVE, formatDate, formatSize, kindLabel } from "../lib/format";
 import { useListing } from "../lib/listing";
 import { extname } from "../lib/path";
 import { trackMouse } from "../lib/pointer";
@@ -18,7 +18,6 @@ const IMAGE = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"
 const VIDEO = new Set(["mp4", "mov", "webm", "m4v"]);
 const AUDIO = new Set(["mp3", "wav", "m4a", "aac", "flac", "ogg"]);
 const FONT = new Set(["ttf", "otf", "woff", "woff2"]);
-const ARCHIVE = /\.(zip|jar|whl|apk|ipa|epub|tar|tgz|tar\.gz)$/i;
 const TEXT_MAX = 128 * 1024;
 const HEX_MAX = 4096;
 const TABLE_ROWS = 200;

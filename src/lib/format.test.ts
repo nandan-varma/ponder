@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Entry } from "./api";
-import { formatAge, formatDate, formatSize, sortEntries } from "./format";
+import { defaultAsc, formatAge, formatDate, formatSize, sortEntries } from "./format";
 import { ancestors, basename, dirname, tildify } from "./path";
 
 const e = (name: string, dir = false, size = 0, modified = 0): Entry => ({
@@ -17,6 +17,15 @@ describe("sortEntries", () => {
     const out = sortEntries([e("s", false, 1), e("d", true), e("l", false, 9)], { key: "size", asc: false });
     expect(out.map((x) => x.name)).toEqual(["d", "l", "s"]);
   });
+});
+
+it("starts text sorts ascending and dates and sizes descending", () => {
+  expect(defaultAsc("name")).toBe(true);
+  expect(defaultAsc("kind")).toBe(true);
+  expect(defaultAsc("ext")).toBe(true);
+  expect(defaultAsc("modified")).toBe(false);
+  expect(defaultAsc("created")).toBe(false);
+  expect(defaultAsc("size")).toBe(false);
 });
 
 it("formats sizes in decimal units", () => {

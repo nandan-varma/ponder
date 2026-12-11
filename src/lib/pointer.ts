@@ -1,5 +1,5 @@
 import type { MouseEvent } from "react";
-import { isDir, type Entry } from "./api";
+import { isApp, isDir, type Entry } from "./api";
 import { open } from "./commands";
 import { startInternalDrag } from "./dnd";
 import { rangeTo } from "./keyboard";
@@ -16,7 +16,7 @@ export function itemMouseDown(e: MouseEvent, entry: Entry) {
   const selected = selection.includes(entry.path);
 
   // ⌘-double-click opens a folder in a new tab, like Finder.
-  if (e.metaKey && e.detail === 2 && isDir(entry) && !entry.name.endsWith(".app")) return useStore.getState().newTab(entry.path);
+  if (e.metaKey && e.detail === 2 && isDir(entry) && !isApp(entry)) return useStore.getState().newTab(entry.path);
   if (e.metaKey) {
     return select(selected ? selection.filter((p) => p !== entry.path) : [...selection, entry.path], entry.path);
   }

@@ -4,7 +4,6 @@ const STYLE: Record<GitStatus, { color: string; label: string; title: string }> 
   M: { color: "var(--color-git-m)", label: "M", title: "Modified" },
   A: { color: "var(--color-git-a)", label: "A", title: "Added" },
   D: { color: "var(--color-git-d)", label: "D", title: "Deleted" },
-  R: { color: "var(--color-git-m)", label: "R", title: "Renamed" },
   U: { color: "var(--color-git-u)", label: "!", title: "Conflict" },
   "?": { color: "var(--color-git-q)", label: "U", title: "Untracked" },
 };

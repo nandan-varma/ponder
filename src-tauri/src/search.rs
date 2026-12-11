@@ -33,6 +33,8 @@ const HITS_PER_FILE: usize = 3;
 const FLUSH_EVERY: Duration = Duration::from_millis(60);
 
 #[derive(Debug, Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Hit {
     pub path: String,
@@ -44,6 +46,8 @@ pub struct Hit {
 }
 
 #[derive(Debug, Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct LineHit {
     pub path: String,
@@ -54,6 +58,8 @@ pub struct LineHit {
 
 /// Streamed to the UI: names first (each batch replaces the previous), then content hits (appended).
 #[derive(Debug, Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Event {
     Names { hits: Vec<Hit>, done: bool },
@@ -72,21 +78,31 @@ struct Item {
 
 /// Structured filters parsed by the UI (`ext:ts size:>1mb modified:<7d kind:folder`).
 #[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Filters {
+    #[cfg_attr(test, ts(optional))]
     pub exts: Option<Vec<String>>,
     /// Folders only (true) or files only (false).
+    #[cfg_attr(test, ts(optional))]
     pub dir: Option<bool>,
+    #[cfg_attr(test, ts(optional))]
     pub min_size: Option<u64>,
+    #[cfg_attr(test, ts(optional))]
     pub max_size: Option<u64>,
+    #[cfg_attr(test, ts(optional))]
     pub min_age: Option<u64>,
+    #[cfg_attr(test, ts(optional))]
     pub max_age: Option<u64>,
     /// Walk dotfiles too, matching the folder listing's "show hidden".
     #[serde(default)]
     pub hidden: bool,
     /// Grep file contents after names; off when the user disables content search.
+    #[cfg_attr(test, ts(optional))]
     pub contents: Option<bool>,
     /// Finder tag name or color name, case-insensitive.
+    #[cfg_attr(test, ts(optional))]
     pub tag: Option<String>,
 }
 
@@ -165,7 +181,7 @@ impl Walk {
                     })
                 })
                 .collect();
-            handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+            handles.into_iter().flat_map(|h| h.join().expect("tag scanning thread panicked")).collect()
         });
         let set = Arc::new(set);
         *cache = Some((tag, set.clone()));
@@ -177,7 +193,8 @@ impl Walk {
 #[derive(Default)]
 pub struct Search {
     generation: AtomicU64,
-    index: Mutex<Option<Arc<Walk>>>,
+    /// The walk every current search shares, with the generation that started it.
+    index: Mutex<Option<(u64, Arc<Walk>)>>,
 }
 
 impl Search {
@@ -191,23 +208,30 @@ impl Search {
     pub fn cancel(&self) {
         self.next();
         let mut guard = self.index.lock().unwrap_or_else(PoisonError::into_inner);
-        if guard.as_ref().is_some_and(|w| w.progress().done.is_none())
-            && let Some(w) = guard.take()
+        if guard.as_ref().is_some_and(|(_, w)| w.progress().done.is_none())
+            && let Some((_, w)) = guard.take()
         {
             w.quit.store(true, Ordering::Relaxed);
         }
     }
     /// The walk of `root` in progress or cached, else a new one replacing (and stopping) the last.
-    fn walk(&self, root: &Path, hidden: bool) -> Arc<Walk> {
+    /// The generation is stored with the walk: one older than the stored walk gets that walk and
+    /// never evicts it, so a superseded search can't pull the index out from under a newer one.
+    fn walk(&self, root: &Path, hidden: bool, g: u64) -> Arc<Walk> {
         let mut guard = self.index.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(w) = guard.as_ref()
+        if let Some((_, w)) = guard.as_ref()
             && w.root == root
             && w.hidden == hidden
             && w.fresh()
         {
             return w.clone();
         }
-        if let Some(old) = guard.take() {
+        if let Some((started, w)) = guard.as_ref()
+            && *started > g
+        {
+            return w.clone();
+        }
+        if let Some((_, old)) = guard.take() {
             old.quit.store(true, Ordering::Relaxed);
         }
         let w = Arc::new(Walk {
@@ -220,7 +244,7 @@ impl Search {
         });
         let walk = w.clone();
         std::thread::spawn(move || collect(&walk));
-        *guard = Some(w.clone());
+        *guard = Some((g, w.clone()));
         w
     }
 }
@@ -302,9 +326,13 @@ pub fn run(
     g: u64,
     mut emit: impl FnMut(Event) -> bool,
 ) {
+    // A newer search owns the walk; a superseded run must not join or replace it.
+    if !search.is_current(g) {
+        return;
+    }
     let mut scorer = Scorer::new(root, query, filters);
     let mut scored = Vec::new();
-    let walk = search.walk(root, filters.hidden);
+    let walk = search.walk(root, filters.hidden, g);
     // Score entries as the shared walk adds them; partial results every CHUNK on a cold walk.
     let (mut seen, mut next_emit) = (0, CHUNK);
     let items = loop {
@@ -323,11 +351,21 @@ pub fn run(
         let items = &p.items;
         scored.extend(items[seen..].iter().enumerate().filter_map(|(i, it)| Some((scorer.score(it)?, seen + i))));
         seen = items.len();
-        if seen >= next_emit {
-            next_emit = seen + CHUNK;
-            if !emit(Event::Names { hits: scorer.top(root, items, &mut scored, limit), done: false }) {
+        // Build the batch under the progress lock, then release it: emitting must not stall the walk.
+        let batch = if seen >= next_emit {
+            if !search.is_current(g) {
                 return;
             }
+            next_emit = seen + CHUNK;
+            Some(scorer.top(root, items, &mut scored, limit))
+        } else {
+            None
+        };
+        drop(p);
+        if let Some(hits) = batch
+            && !emit(Event::Names { hits, done: false })
+        {
+            return;
         }
     };
     if let Some(tag) = &filters.tag {
@@ -657,9 +695,9 @@ mod tests {
     fn searches_of_one_root_share_the_walk() {
         let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let s = Search::default();
-        let first = s.walk(a.path(), false);
-        assert!(Arc::ptr_eq(&first, &s.walk(a.path(), false)));
-        let other = s.walk(b.path(), false);
+        let first = s.walk(a.path(), false, s.next());
+        assert!(Arc::ptr_eq(&first, &s.walk(a.path(), false, s.next())));
+        let other = s.walk(b.path(), false, s.next());
         assert!(!Arc::ptr_eq(&first, &other));
         assert!(first.quit.load(Ordering::Relaxed));
     }
@@ -675,10 +713,22 @@ mod tests {
             quit: AtomicBool::new(false),
             tagged: Mutex::default(),
         });
-        *s.index.lock().unwrap() = Some(w.clone());
+        *s.index.lock().unwrap() = Some((1, w.clone()));
         s.cancel();
         assert!(w.quit.load(Ordering::Relaxed));
         assert!(s.index.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn a_superseded_search_never_evicts_the_live_walk() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let s = Search::default();
+        let g = s.next();
+        let live = s.walk(a.path(), false, g);
+        // An older generation asking for another root gets the live walk, which keeps running.
+        let stale = s.walk(b.path(), false, g - 1);
+        assert!(Arc::ptr_eq(&live, &stale));
+        assert!(!live.quit.load(Ordering::Relaxed));
     }
 
     #[test]

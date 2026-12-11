@@ -4,5 +4,15 @@
 <dict>
   <key>NSAppleEventsUsageDescription</key>
   <string>Ponder asks Finder to empty the Trash and show Get Info windows.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>Ponder shows and manages the files on your Desktop.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>Ponder shows and manages the files in Documents.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Ponder shows and manages the files in Downloads.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>Ponder shows and manages files on removable drives.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>Ponder shows and manages files on network volumes.</string>
 </dict>
 </plist>

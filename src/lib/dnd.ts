@@ -56,7 +56,8 @@ function springLoader() {
       const target = hit && accepts(paths, hit.path) ? hit.path : opened === cwd ? opened : null;
       if (target === hovered?.path && hit?.tabId === hovered?.tabId) return target;
       clear();
-      if (target && target !== PIN_ZONE && (hit?.tabId || target !== cwd)) {
+      // Tags take drops but have no folder to open, so never spring into them.
+      if (target && target !== PIN_ZONE && tagName(target) === undefined && (hit?.tabId || target !== cwd)) {
         hovered = hit;
         timer = setTimeout(() => {
           opened = target;

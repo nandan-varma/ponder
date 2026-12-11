@@ -6,7 +6,7 @@ import { arrayMove, horizontalListSortingStrategy, SortableContext, useSortable 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { isDir, type Entry, type GitStatus } from "../lib/api";
 import { clampWidth, COLUMN_IDS, COLUMNS, columnWidth, fitWidth, gridTemplate, toggleColumn, type ColumnId } from "../lib/columns";
-import { formatAge, formatDate, formatSize, kindLabel, type SortKey } from "../lib/format";
+import { defaultAsc, formatAge, formatDate, formatSize, kindLabel, type SortKey } from "../lib/format";
 import { useListing } from "../lib/listing";
 import { popupMenu } from "../lib/menu";
 import { extname } from "../lib/path";
@@ -208,7 +208,7 @@ function SortButton({ label, sortKey, className }: { label: string; sortKey?: So
       disabled={!sortKey}
       // The header sits above a listbox, not in a table, so aria-sort has no valid host; the state goes in the name.
       aria-label={active ? `${label}, sorted ${sort.asc ? "ascending" : "descending"}` : sortKey ? `Sort by ${label}` : label}
-      onClick={() => sortKey && set({ sort: { key: sortKey, asc: active ? !sort.asc : sortKey === "name" || sortKey === "kind" || sortKey === "ext" } })}
+      onClick={() => sortKey && set({ sort: { key: sortKey, asc: active ? !sort.asc : defaultAsc(sortKey) } })}
       className={clsx("flex min-w-0 items-center gap-1 px-2 transition-colors enabled:hover:text-fg", className, active && "text-muted")}
     >
       <span className="truncate">{label}</span>

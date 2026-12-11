@@ -11,6 +11,7 @@ import { settingsPath } from "../lib/settingsFile";
 import { BLUR, FONT_SIZE, rowHeight, SETTINGS_KEYS, type Density, SURFACE_SAT, TINT, useStore, type SectionId } from "../lib/store";
 import { revealLog } from "../lib/log";
 import { attempt } from "../lib/toast";
+import { useFullDiskAccess } from "./Onboarding";
 import { SECTIONS } from "./Sidebar";
 import { Button } from "./ui";
 
@@ -307,11 +308,12 @@ function Advanced() {
 }
 
 function Help() {
+  const access = useFullDiskAccess();
   return (
     <>
       <Title title="Access & help" description="macOS file access and the first-run guide." />
       <Group title="File access">
-        <Row label="Full Disk Access" hint="Optional. macOS may ask for individual folders when you open them.">
+        <Row label="Full Disk Access" hint={access === null ? "Checking…" : access ? "On. Ponder can open every folder without asking." : "Off. macOS will ask before Ponder opens protected folders."}>
           <Button onClick={() => void attempt(openPrivacySettings)}>Open System Settings</Button>
         </Row>
       </Group>

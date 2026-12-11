@@ -47,6 +47,28 @@ describe("load", () => {
     await reload("/d");
     expect(useStore.getState().cut).toBeNull();
   });
+
+  it("releases the keyboard when the renamed row is no longer listed", async () => {
+    useStore.setState({ renaming: "/d/gone" });
+    listDir.mockResolvedValue([e("a")]);
+    await reload("/d");
+    expect(useStore.getState().renaming).toBeNull();
+  });
+
+  it("keeps renaming while its row is still listed", async () => {
+    useStore.setState({ renaming: "/d/a" });
+    listDir.mockResolvedValue([e("a")]);
+    await reload("/d");
+    expect(useStore.getState().renaming).toBe("/d/a");
+  });
+
+  it("clears the selection, anchor and rename when the folder fails to load", async () => {
+    useStore.setState({ selection: ["/d/a"], anchor: "/d/a", renaming: "/d/a" });
+    listDir.mockRejectedValue(new Error("denied"));
+    await reload("/d");
+    expect(useStore.getState()).toMatchObject({ selection: [], anchor: null, renaming: null });
+    expect(useListing.getState().error).toContain("denied");
+  });
 });
 
 describe("reuseEntries", () => {
