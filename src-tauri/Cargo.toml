@@ -1,6 +1,6 @@
 [package]
 name = "ponder"
-version = "0.4.0"
+version = "0.4.1"
 description = "A fast, developer-focused file manager"
 authors = ["Nandan Varma"]
 license = "AGPL-3.0-only"
